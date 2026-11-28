@@ -43,7 +43,10 @@ private:
 	using Session = std::shared_ptr<restbed::Session>;
 	using PathSegs = std::vector<UrlPathFactory::PathSeg>;
 
-	std::unique_ptr<PmoProject> project_;
+	std::unique_ptr<PmoProject> project_; /**< fractions from reads*/
+	std::unique_ptr<PmoProject> umiProject_; /**< fractions from UMIs, only when every haplotype has them*/
+	std::unique_ptr<PmoStageCounts> stageCounts_;
+	const std::string countCookie_{"pmvCount"}; /**< reads or umis, set by the pages*/
 	uint32_t numThreads_{1}; /**< for the between sample distances*/
 	static constexpr uint64_t maxSampleDistancePairsShown_ = 100000;
 	bfs::path resourceDir_;
@@ -59,7 +62,16 @@ private:
 	 *
 	 * @return nullptr for an unknown group
 	 */
-	std::shared_ptr<const table> sampleAminoAcidsFor(const Json::Value & post);
+	std::shared_ptr<const table> sampleAminoAcidsFor(const Session & session, const Json::Value & post);
+
+	/**@brief what the request wants fractions from, the pmvCount cookie, UMIs when it isn't set and there are UMIs
+	 *
+	 */
+	[[nodiscard]] PmoProject::Count requestedCount(const Session & session) const;
+	//the project for the request's count
+	//seqs records have the fractions in their names, so each count gets its own record, the uid is unchanged for reads
+	[[nodiscard]] std::string countUid(const Session & session, const std::string & uid) const;
+	PmoProject & proj(const Session & session);
 
 	static std::string pathPar(const Session & session, const std::string & name);
 	static void respondJson(const Session & session, const Json::Value & ret);
@@ -71,11 +83,11 @@ private:
 
 	void registerSeqs(const std::string & uid, const std::string & fasta);
 
-	Json::Value sampInfoJson(const table & sampTab, const VecStr & sampNames, bool hasGroupCol) const;
+	static Json::Value sampInfoJson(const table & sampTab, const VecStr & sampNames, bool hasGroupCol, bool hasUmis);
 	static Json::Value popInfoJson(const table & popTab, const VecStr & popUIDs, const VecStr & excludeFromNum);
 	//haplotypes by samples, transposed to a row per sample when there are more samples than haplotypes
 	static Json::Value hapIdTabJson(const table & hapIdTab, const VecStr & popUIDs, const VecStr & samples);
-	Json::Value popSeqsJson(const std::string & target, const Json::Value & postData);
+	Json::Value popSeqsJson(const Session & session, const std::string & target, const Json::Value & postData);
 };
 
 }  // namespace njhseq

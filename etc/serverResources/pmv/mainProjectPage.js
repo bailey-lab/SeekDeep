@@ -15,7 +15,10 @@ $(document).ready(function(){
 		setHeadTitle(names["projectName"]);
 		$("#jumboTitle").html(names["projectName"]);
 		addPanelWithDiv("#mainContent", "groupLinks", "See Group Infos");
+		addDiv("#mainContent", "readCountsLinkDiv");
 		addPanelWithDiv("#mainContent", "sampLinks", "See Sample Infos");
+		d3.select("#readCountsLinkDiv").style("margin-bottom", "10px");
+		addReadCountsLink("#readCountsLinkDiv", decodeURIComponent(projectName), "");
 		addPanelOnlyHead("#mainContent", "Sample Info Table");
 		addDiv("#mainContent", "sampTable");
 		var sampHeader = addPanelOnlyHead("#mainContent", "Haplotypes Across Samples");
@@ -42,7 +45,7 @@ $(document).ready(function(){
 		postJSON("/" + rName + "/sampInfo/" + projectName, {"sampNames":names["samples"]}).then(function(sampInfo){
 			//create sample table
 			var sampleTable = new njhTable("#sampTable", sampInfo, names["projectName"] + "_sampInfo", false);
-			var sampleChart = new njhSampleChart("#sampleChartMaster", sampInfo, names["projectName"] +  "_sampChart","s_Sample", "c_AveragedFrac","h_popUID", ["s_Sample", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt"]);
+			var sampleChart = new njhSampleChart("#sampleChartMaster", sampInfo, names["projectName"] +  "_sampChart","s_Sample", "c_AveragedFrac","h_popUID", sampleChartHoverCols(sampInfo, ["s_Sample", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt"]));
 			var popUrls = ["/" + rName + "/popInfo/" + projectName]
 			popUrls.push("/" + rName + "/popSeqData/" + projectName);
 			popUrls.push("/" + rName + "/hapIdTable/" + projectName);

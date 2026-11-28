@@ -27,11 +27,26 @@
 
 namespace njhseq {
 
+namespace pmo {
+class PortableMicrohaplotypeObject;
+}  // namespace pmo
+
 /**@brief The data of a PMO arranged per target for serving, the tables use the same column names as the processClusters tables
  *
+ * Within sample fractions and everything derived from them (population fractions, the rainbow, sample distances, amino acid frequencies)
+ * come from one count, reads or UMIs. When every detected haplotype has UMIs the tables also get UMI columns next to the read ones,
+ * c_ReadCnt, s_ReadCntTotUsed, h_ReadCnt, h_ReadFrac, c_ReadFrac and p_TotalInputReadCnt are always reads.
  */
 class PmoProject {
 public:
+	/**@brief What within sample fractions are calculated from
+	 *
+	 */
+	enum class Count {
+		reads,
+		umis
+	};
+	[[nodiscard]] static std::string countName(Count count);
 	/**@brief The tables for a set of samples within a target, population columns are calculated from just those samples
 	 *
 	 */
@@ -46,6 +61,22 @@ public:
 	 * @param pmoFnp the PMO file, can be gzipped
 	 */
 	explicit PmoProject(const bfs::path & pmoFnp);
+
+	/**@brief Arrange an already read PMO
+	 *
+	 * @param pmoObj the PMO
+	 * @param count what fractions come from, umis throws unless hasUmis(pmoObj)
+	 */
+	PmoProject(const pmo::PortableMicrohaplotypeObject & pmoObj, Count count);
+
+	/**@brief Whether every detected haplotype has a UMI count (and there's at least one)
+	 *
+	 */
+	[[nodiscard]] static bool hasUmis(const pmo::PortableMicrohaplotypeObject & pmoObj);
+
+	[[nodiscard]] bool hasUmis() const;
+	[[nodiscard]] Count count() const;
+	[[nodiscard]] std::string countName() const;
 
 	[[nodiscard]] VecStr targetNames() const;
 	[[nodiscard]] bool hasTarget(const std::string & target) const;
@@ -124,7 +155,7 @@ public:
 	/**@brief The data for a haplotype rainbow of a set of samples across all targets
 	 *
 	 * Haplotypes are ranked within each target by how many of the samples have them, rank 0 being the most common.
-	 * calls is flattened into groups of four: sample position, target position, haplotype rank, reads.
+	 * calls is flattened into groups of four: sample position, target position, haplotype rank, count (reads or UMIs, named by countName).
 	 * Samples with nothing detected in any target are listed in samplesWithoutData instead of samples.
 	 *
 	 * @param group the meta field to take samples from, empty for all library samples
@@ -228,8 +259,12 @@ public:
 private:
 	struct DetectedHap {
 		uint32_t hapId_;
+		uint32_t count_; /**< reads_ or umis_, what fractions come from*/
 		uint32_t reads_;
+		uint32_t umis_; /**< 0 without UMIs*/
 	};
+	Count count_{Count::reads};
+	bool hasUmis_{false};
 	struct AminoAcidCall {
 		std::string transcript_;
 		std::string gene_;
@@ -293,6 +328,7 @@ private:
 	//the population summary columns of popInfo_ (p_TotalInputReadCnt, p_TotalHaplotypes, p_ExpectedHeterozygosity and the COI stats) without building the tables
 	struct PopSummary {
 		uint64_t totalReads_{0};
+		uint64_t totalUmis_{0};
 		uint64_t totalClusters_{0};
 		uint32_t haplotypes_{0};
 		double he_{0};
@@ -303,6 +339,62 @@ private:
 	};
 	[[nodiscard]] PopSummary genPopSummary(const Target & target, const VecStr & samples) const;
 	void computeGroup(const std::string & target, const std::string & group);
+};
+
+/**@brief The read_counts_by_stage of a PMO, the reads (and other counts) left after each stage of the pipeline for each library sample and target
+ *
+ * Works with any stage names. Stages are kept in pipeline order, merged from the order they're listed in for each target.
+ * Numeric fields on a stage other than reads (e.g. umis, excluded_chimeras_reads) are kept as extra fields.
+ */
+class PmoStageCounts {
+public:
+	explicit PmoStageCounts(const pmo::PortableMicrohaplotypeObject & pmoObj);
+
+	[[nodiscard]] bool empty() const;
+	[[nodiscard]] bool hasLibrarySample(const std::string & sample) const;
+	[[nodiscard]] bool hasTarget(const std::string & target) const;
+
+	/**@brief Every library sample, its total_raw_count and its counts at each stage summed over its targets
+	 *
+	 * The layout is {"stages":[], "extraFields":[], "targetNames":[], "rows":[{"name", "totalRaw", "targets", "reads":[], "extras":{field:[]}}]},
+	 * reads and each extras array go by stage with null for stages without counts, totalRaw is null when it's NA,
+	 * targetNames are the targets with counts, including those without detected haplotypes.
+	 */
+	[[nodiscard]] Json::Value librariesJson() const;
+
+	/**@brief The library samples with counts for a target, rows like librariesJson() but only that target's counts
+	 *
+	 */
+	[[nodiscard]] Json::Value targetJson(const std::string & target) const;
+
+	/**@brief The targets with counts for a library sample, rows like librariesJson() by target, totalRaw is the library's
+	 *
+	 */
+	[[nodiscard]] Json::Value sampleJson(const std::string & sample) const;
+
+	/**@brief Every count as a tab delimited table, a row per library sample, target and stage
+	 *
+	 */
+	[[nodiscard]] std::string tsv() const;
+
+private:
+	struct StageCount {
+		uint32_t stage_; /**< position in stages_*/
+		double reads_;
+		std::map<uint32_t, double> extras_; /**< by position in extraFields_*/
+	};
+	struct Library {
+		std::optional<uint64_t> totalRaw_; /**< empty when NA*/
+		std::map<std::string, std::vector<StageCount>> targets_;
+	};
+	VecStr stages_;
+	VecStr extraFields_;
+	std::map<std::string, Library> libraries_;
+	std::set<std::string> targets_;
+
+	//a row of the json, the counts summed over the given stage counts
+	[[nodiscard]] Json::Value genRow(const std::string & name, const std::optional<uint64_t> & totalRaw, const std::vector<const std::vector<StageCount> *> & counts) const;
+	[[nodiscard]] Json::Value genJson() const;
 };
 
 }  // namespace njhseq

@@ -32,8 +32,49 @@ std::string paddedPos(size_t pos, size_t total) {
 }
 }  // namespace
 
-PmoProject::PmoProject(const bfs::path & pmoFnp) {
-	auto pmoObj = pmo::readPmo(pmoFnp);
+std::string PmoProject::countName(Count count) {
+	return Count::umis == count ? "umis" : "reads";
+}
+
+bool PmoProject::hasUmis(const pmo::PortableMicrohaplotypeObject & pmoObj) {
+	bool any = false;
+	for (const auto & run : pmoObj.detected_microhaplotypes_) {
+		for (const auto & sampleResults : run.library_samples_) {
+			for (const auto & targetResults : sampleResults.target_results_) {
+				for (const auto & mhap : targetResults.mhaps_) {
+					//NA is read as the max
+					if (!mhap.umis_.has_value() || std::numeric_limits<uint32_t>::max() == mhap.umis_.value()) {
+						return false;
+					}
+					any = true;
+				}
+			}
+		}
+	}
+	return any;
+}
+
+bool PmoProject::hasUmis() const {
+	return hasUmis_;
+}
+
+PmoProject::Count PmoProject::count() const {
+	return count_;
+}
+
+std::string PmoProject::countName() const {
+	return countName(count_);
+}
+
+PmoProject::PmoProject(const bfs::path & pmoFnp) :
+		PmoProject(pmo::readPmo(pmoFnp), Count::reads) {
+}
+
+PmoProject::PmoProject(const pmo::PortableMicrohaplotypeObject & pmoObj, Count count) :
+		count_(count), hasUmis_(hasUmis(pmoObj)) {
+	if (Count::umis == count_ && !hasUmis_) {
+		throw std::runtime_error(njh::pasteAsStr(__PRETTY_FUNCTION__, ", error, can't use UMIs, not every detected haplotype has them"));
+	}
 	header_ = njh::json::parse(pmoObj.pmo_header_.to_json().dump());
 
 	for (const auto & library : pmoObj.library_sample_info_) {
@@ -127,15 +168,25 @@ PmoProject::PmoProject(const bfs::path & pmoFnp) {
 					++repeatedResults[sample];
 					continue;
 				}
-				std::map<uint32_t, uint32_t> readsByHapId;
+				//reads then UMIs
+				std::map<uint32_t, std::pair<uint32_t, uint32_t>> countsByHapId;
 				for (const auto & mhap : targetResults.mhaps_) {
-					readsByHapId[hapIdsByMhapsId.at(targetResults.mhaps_target_id_).at(mhap.mhap_id_)] += mhap.reads_;
+					auto & counts = countsByHapId[hapIdsByMhapsId.at(targetResults.mhaps_target_id_).at(mhap.mhap_id_)];
+					counts.first += mhap.reads_;
+					if (hasUmis_) {
+						counts.second += mhap.umis_.value();
+					}
 				}
 				auto & detected = target.detected_[sample];
-				for (const auto & hapReads : readsByHapId) {
-					detected.emplace_back(DetectedHap{hapReads.first, hapReads.second});
+				for (const auto & hapCounts : countsByHapId) {
+					detected.emplace_back(DetectedHap{hapCounts.first, Count::umis == count_ ? hapCounts.second.second : hapCounts.second.first,
+							hapCounts.second.first, hapCounts.second.second});
 				}
+				//most of the count first, then most reads
 				std::stable_sort(detected.begin(), detected.end(), [](const DetectedHap & first, const DetectedHap & second) {
+					if (first.count_ != second.count_) {
+						return first.count_ > second.count_;
+					}
 					return first.reads_ > second.reads_;
 				});
 			}
@@ -213,63 +264,100 @@ PmoProject::TargetTables PmoProject::genTables(const Target & target, const VecS
 	struct HapStats {
 		double sumOfFracs_{0};
 		uint64_t reads_{0};
+		uint64_t umis_{0};
 		VecStr samples_;
 		VecStr clusterNames_;
 	};
+	struct SampleTotals {
+		uint64_t count_{0};
+		uint64_t reads_{0};
+		uint64_t umis_{0};
+	};
+	const auto frac = [](uint64_t part, uint64_t total) {
+		return 0 == total ? 0.0 : part / static_cast<double>(total);
+	};
 	//the fraction of each haplotype in each sample
 	std::map<uint32_t, HapStats> hapStats;
-	std::map<std::string, uint64_t> sampleReads;
+	std::map<std::string, SampleTotals> sampleTotals;
 	uint64_t totalReads = 0;
+	uint64_t totalUmis = 0;
 	uint64_t totalClusters = 0;
 	for (const auto & sample : samples) {
 		const auto & detected = target.detected_.at(sample);
-		uint64_t reads = 0;
+		auto & totals = sampleTotals[sample];
 		for (const auto & hap : detected) {
-			reads += hap.reads_;
+			totals.count_ += hap.count_;
+			totals.reads_ += hap.reads_;
+			totals.umis_ += hap.umis_;
 		}
-		sampleReads[sample] = reads;
-		totalReads += reads;
+		totalReads += totals.reads_;
+		totalUmis += totals.umis_;
 		totalClusters += detected.size();
 		for (const auto clusPos : iter::range(detected.size())) {
 			auto & stats = hapStats[detected[clusPos].hapId_];
-			stats.sumOfFracs_ += 0 == reads ? 0 : detected[clusPos].reads_ / static_cast<double>(reads);
+			stats.sumOfFracs_ += frac(detected[clusPos].count_, totals.count_);
 			stats.reads_ += detected[clusPos].reads_;
+			stats.umis_ += detected[clusPos].umis_;
 			stats.samples_.emplace_back(sample);
 			stats.clusterNames_.emplace_back(sample + "." + estd::to_string(clusPos));
 		}
 	}
 	const double sampleCnt = samples.size();
-	auto popInfoCols = [&target, &hapStats, &samples, &sampleCnt, &totalReads](uint32_t hapId) {
+	auto popInfoCols = [this, &target, &hapStats, &samples, &sampleCnt, &totalReads, &totalUmis, &frac](uint32_t hapId) {
 		const auto & stats = hapStats.at(hapId);
 		const double hapSampleCnt = stats.samples_.size();
-		return toVecStr(target.hapNames_.at(hapId), samples.size(), "", stats.sumOfFracs_ / sampleCnt, stats.sumOfFracs_,
-				stats.sumOfFracs_ / hapSampleCnt, 0 == totalReads ? 0.0 : stats.reads_ / static_cast<double>(totalReads),
-				stats.samples_.size(), hapSampleCnt / sampleCnt, stats.reads_, stats.samples_.size(), target.hapSeqs_.at(hapId));
+		auto ret = toVecStr(target.hapNames_.at(hapId), samples.size(), "", stats.sumOfFracs_ / sampleCnt, stats.sumOfFracs_,
+				stats.sumOfFracs_ / hapSampleCnt, frac(stats.reads_, totalReads),
+				stats.samples_.size(), hapSampleCnt / sampleCnt, stats.reads_);
+		if (hasUmis_) {
+			addOtherVec(ret, toVecStr(frac(stats.umis_, totalUmis), stats.umis_));
+		}
+		addOtherVec(ret, toVecStr(stats.samples_.size(), target.hapSeqs_.at(hapId)));
+		return ret;
+	};
+	//umi columns go after their read columns
+	const auto withUmiCols = [this](VecStr cols, const std::string & after, const VecStr & umiCols) {
+		if (hasUmis_) {
+			auto pos = std::find(cols.begin(), cols.end(), after);
+			cols.insert(pos + 1, umiCols.begin(), umiCols.end());
+		}
+		return cols;
 	};
 
 	TargetTables ret;
 
 	//sample table
-	VecStr sampCols{"s_Sample", "p_name", "h_popUID", "p_TotalPopulationSampCnt", "h_AATyped", "h_PopFrac", "h_SumOfAllFracs",
+	//c_AveragedFrac is from the chosen count, c_ReadFrac and c_UmiFrac are always from reads and UMIs
+	VecStr sampCols = withUmiCols(VecStr{"s_Sample", "p_name", "h_popUID", "p_TotalPopulationSampCnt", "h_AATyped", "h_PopFrac", "h_SumOfAllFracs",
 		"h_AvgFracFoundAt", "h_ReadFrac", "h_SampCnt", "h_SampFrac", "h_ReadCnt", "h_ClusterCnt", "h_Consensus",
-		"s_Name", "s_ReadCntTotUsed", "s_FinalClusterCnt", "s_COI"};
+		"s_Name", "s_ReadCntTotUsed", "s_FinalClusterCnt", "s_COI"}, "h_ReadCnt", VecStr{"h_UmiFrac", "h_UmiCnt"});
+	sampCols = withUmiCols(sampCols, "s_ReadCntTotUsed", VecStr{"s_UmiCntTotUsed"});
 	for (const auto & group : metaGroups_) {
 		sampCols.emplace_back("s_" + group);
 	}
-	addOtherVec(sampCols, VecStr{"c_clusterID", "c_name", "c_AveragedFrac", "c_ReadFrac", "c_ReadCnt", "c_RepCnt"});
+	addOtherVec(sampCols, withUmiCols(VecStr{"c_clusterID", "c_name", "c_AveragedFrac", "c_ReadFrac", "c_ReadCnt", "c_RepCnt"}, "c_ReadCnt", VecStr{"c_UmiFrac", "c_UmiCnt"}));
 	ret.sampInfo_ = table(sampCols);
 	for (const auto & sample : samples) {
 		const auto & detected = target.detected_.at(sample);
-		const auto reads = sampleReads.at(sample);
+		const auto & totals = sampleTotals.at(sample);
 		for (const auto clusPos : iter::range(detected.size())) {
-			const double frac = 0 == reads ? 0 : detected[clusPos].reads_ / static_cast<double>(reads);
+			const double countFrac = frac(detected[clusPos].count_, totals.count_);
 			auto row = toVecStr(sample, target.name_);
 			addOtherVec(row, popInfoCols(detected[clusPos].hapId_));
-			addOtherVec(row, toVecStr(sample, reads, detected.size(), detected.size()));
+			addOtherVec(row, toVecStr(sample, totals.reads_));
+			if (hasUmis_) {
+				row.emplace_back(estd::to_string(totals.umis_));
+			}
+			addOtherVec(row, toVecStr(detected.size(), detected.size()));
 			for (const auto & group : metaGroups_) {
 				row.emplace_back(metaValue(sample, group));
 			}
-			addOtherVec(row, toVecStr(clusPos, njh::pasteAsStr(sample, ".", clusPos, "_f", frac), frac, frac, detected[clusPos].reads_, 1));
+			addOtherVec(row, toVecStr(clusPos, njh::pasteAsStr(sample, ".", clusPos, "_f", countFrac), countFrac,
+					frac(detected[clusPos].reads_, totals.reads_), detected[clusPos].reads_));
+			if (hasUmis_) {
+				addOtherVec(row, toVecStr(frac(detected[clusPos].umis_, totals.umis_), detected[clusPos].umis_));
+			}
+			row.emplace_back("1");
 			ret.sampInfo_.content_.emplace_back(row);
 		}
 	}
@@ -282,13 +370,14 @@ PmoProject::TargetTables PmoProject::genTables(const Target & target, const VecS
 	const auto coiMax = summary.coiMax_;
 	const auto he = summary.he_;
 
-	VecStr popCols{"h_popUID", "p_Name", "p_TotalInputReadCnt", "p_TotalInputClusterCnt", "p_TotalPopulationSampCnt", "p_TotalHaplotypes",
-		"p_ExpectedHeterozygosity", "p_meanCoi", "p_medianCoi", "p_minCoi", "p_maxCoi"};
+	VecStr popCols = withUmiCols(VecStr{"h_popUID", "p_Name", "p_TotalInputReadCnt", "p_TotalInputClusterCnt", "p_TotalPopulationSampCnt", "p_TotalHaplotypes",
+		"p_ExpectedHeterozygosity", "p_meanCoi", "p_medianCoi", "p_minCoi", "p_maxCoi"}, "p_TotalInputReadCnt", VecStr{"p_TotalInputUmiCnt"});
 	for (const auto & group : metaGroups_) {
 		popCols.emplace_back("g_" + group + "_subGroupCounts");
 		popCols.emplace_back("g_" + group + "_subGroupFracs");
 	}
-	addOtherVec(popCols, VecStr{"h_PopFrac", "h_AATyped", "h_SumOfAllFracs", "h_AvgFracFoundAt", "h_ReadFrac", "h_SampCnt", "h_SampFrac", "h_ReadCnt", "h_ClusterCnt", "h_clusterNames", "h_Consensus"});
+	addOtherVec(popCols, withUmiCols(VecStr{"h_PopFrac", "h_AATyped", "h_SumOfAllFracs", "h_AvgFracFoundAt", "h_ReadFrac", "h_SampCnt", "h_SampFrac", "h_ReadCnt", "h_ClusterCnt", "h_clusterNames", "h_Consensus"},
+			"h_ReadCnt", VecStr{"h_UmiFrac", "h_UmiCnt"}));
 	ret.popInfo_ = table(popCols);
 	VecStr hapNames;
 	for (const auto & stats : hapStats) {
@@ -296,7 +385,11 @@ PmoProject::TargetTables PmoProject::genTables(const Target & target, const VecS
 		const auto & hap = stats.second;
 		const double hapSampleCnt = hap.samples_.size();
 		hapNames.emplace_back(target.hapNames_.at(hapId));
-		auto row = toVecStr(target.hapNames_.at(hapId), target.name_, totalReads, totalClusters, samples.size(), hapStats.size(), he, coiMean, coiMedian, coiMin, coiMax);
+		auto row = toVecStr(target.hapNames_.at(hapId), target.name_, totalReads);
+		if (hasUmis_) {
+			row.emplace_back(estd::to_string(totalUmis));
+		}
+		addOtherVec(row, toVecStr(totalClusters, samples.size(), hapStats.size(), he, coiMean, coiMedian, coiMin, coiMax));
 		for (const auto & group : metaGroups_) {
 			std::map<std::string, uint32_t> counts;
 			for (const auto & sample : hap.samples_) {
@@ -311,8 +404,11 @@ PmoProject::TargetTables PmoProject::genTables(const Target & target, const VecS
 			addOtherVec(row, VecStr{countsStr, fracsStr});
 		}
 		addOtherVec(row, toVecStr(hap.sumOfFracs_ / sampleCnt, "", hap.sumOfFracs_, hap.sumOfFracs_ / hapSampleCnt,
-				0 == totalReads ? 0.0 : hap.reads_ / static_cast<double>(totalReads), hap.samples_.size(), hapSampleCnt / sampleCnt,
-				hap.reads_, hap.samples_.size(), njh::conToStr(hap.clusterNames_, ","), target.hapSeqs_.at(hapId)));
+				frac(hap.reads_, totalReads), hap.samples_.size(), hapSampleCnt / sampleCnt, hap.reads_));
+		if (hasUmis_) {
+			addOtherVec(row, toVecStr(frac(hap.umis_, totalUmis), hap.umis_));
+		}
+		addOtherVec(row, toVecStr(hap.samples_.size(), njh::conToStr(hap.clusterNames_, ","), target.hapSeqs_.at(hapId)));
 		ret.popInfo_.content_.emplace_back(row);
 	}
 
@@ -329,10 +425,9 @@ PmoProject::TargetTables PmoProject::genTables(const Target & target, const VecS
 		ret.hapIdTab_.content_.emplace_back(row);
 	}
 	for (const auto samplePos : iter::range(samples.size())) {
-		const auto reads = sampleReads.at(samples[samplePos]);
+		const auto total = sampleTotals.at(samples[samplePos]).count_;
 		for (const auto & hap : target.detected_.at(samples[samplePos])) {
-			ret.hapIdTab_.content_[hapRowPos.at(target.hapNames_.at(hap.hapId_))][samplePos + 1] =
-					estd::to_string(0 == reads ? 0.0 : hap.reads_ / static_cast<double>(reads));
+			ret.hapIdTab_.content_[hapRowPos.at(target.hapNames_.at(hap.hapId_))][samplePos + 1] = estd::to_string(frac(hap.count_, total));
 		}
 	}
 	return ret;
@@ -346,6 +441,7 @@ PmoProject::PopSummary PmoProject::genPopSummary(const Target & target, const Ve
 		const auto & detected = target.detected_.at(sample);
 		for (const auto & hap : detected) {
 			ret.totalReads_ += hap.reads_;
+			ret.totalUmis_ += hap.umis_;
 			++samplesPerHap[hap.hapId_];
 		}
 		ret.totalClusters_ += detected.size();
@@ -388,6 +484,9 @@ void PmoProject::computeGroup(const std::string & target, const std::string & gr
 	}
 	VecStr groupInfoCols{"g_GroupName", "p_TotalInputReadCnt", "p_TotalInputClusterCnt", "p_TotalPopulationSampCnt",
 		"p_TotalHaplotypes", "p_TotalUniqueHaplotypes", "p_ExpectedHeterozygosity", "p_meanCoi", "p_medianCoi", "p_minCoi", "p_maxCoi", "g_hapsFoundOnlyInThisGroup"};
+	if (hasUmis_) {
+		groupInfoCols.insert(groupInfoCols.begin() + 2, "p_TotalInputUmiCnt");
+	}
 	table groupTab(groupInfoCols);
 	for (auto & subGroup : subGroupTabs) {
 		VecStr unique;
@@ -450,9 +549,16 @@ table PmoProject::targetsInfo() {
 				hasData ? estd::to_string(summary.he_) : "0",
 				hasData ? estd::to_string(summary.coiMean_) : "0",
 				hasData ? estd::to_string(summary.coiMax_) : "0"));
+		if (hasUmis_) {
+			ret.content_.back().insert(ret.content_.back().begin() + 7, hasData ? estd::to_string(summary.totalUmis_) : "0");
+		}
 		if (hasTargetGeneNames_) {
 			ret.content_.back().insert(ret.content_.back().begin() + 1, target.second.geneName_.empty() ? "NA" : target.second.geneName_);
 		}
+	}
+	if (hasUmis_) {
+		ret.columnNames_.insert(ret.columnNames_.begin() + 7, "umis");
+		ret.setColNamePositions();
 	}
 	if (hasTargetGeneNames_) {
 		ret.columnNames_.insert(ret.columnNames_.begin() + 1, "gene_name");
@@ -463,6 +569,9 @@ table PmoProject::targetsInfo() {
 
 table PmoProject::librarySamplesInfo() const {
 	VecStr cols{"library_sample", "specimen", "targets_detected", "total_reads"};
+	if (hasUmis_) {
+		cols.emplace_back("total_umis");
+	}
 	for (const auto & group : metaGroups_) {
 		cols.emplace_back(group);
 	}
@@ -470,16 +579,21 @@ table PmoProject::librarySamplesInfo() const {
 	for (const auto & sample : librarySamples_) {
 		uint32_t targetsDetected = 0;
 		uint64_t reads = 0;
+		uint64_t umis = 0;
 		for (const auto & target : targets_) {
 			auto detected = target.second.detected_.find(sample);
 			if (target.second.detected_.end() != detected) {
 				++targetsDetected;
 				for (const auto & hap : detected->second) {
 					reads += hap.reads_;
+					umis += hap.umis_;
 				}
 			}
 		}
 		auto row = toVecStr(sample, specimenNames_.at(sample), targetsDetected, reads);
+		if (hasUmis_) {
+			row.emplace_back(estd::to_string(umis));
+		}
 		for (const auto & group : metaGroups_) {
 			row.emplace_back(metaValue(sample, group));
 		}
@@ -503,13 +617,13 @@ std::string PmoProject::popSeqsFasta(const std::string & target) {
 std::string PmoProject::sampleSeqsFasta(const std::string & target, const std::string & sample) const {
 	const auto & tar = targets_.at(target);
 	const auto & detected = tar.detected_.at(sample);
-	uint64_t reads = 0;
+	uint64_t total = 0;
 	for (const auto & hap : detected) {
-		reads += hap.reads_;
+		total += hap.count_;
 	}
 	std::stringstream ret;
 	for (const auto clusPos : iter::range(detected.size())) {
-		ret << ">" << sample << "." << clusPos << "_f" << (0 == reads ? 0.0 : detected[clusPos].reads_ / static_cast<double>(reads)) << "\n"
+		ret << ">" << sample << "." << clusPos << "_f" << (0 == total ? 0.0 : detected[clusPos].count_ / static_cast<double>(total)) << "\n"
 				<< tar.hapSeqs_.at(detected[clusPos].hapId_) << "\n";
 	}
 	return ret.str();
@@ -524,8 +638,12 @@ bool PmoProject::hasLibrarySample(const std::string & sample) const {
 }
 
 table PmoProject::sampleAcrossTargets(const std::string & sample) {
-	const VecStr cols{"s_Sample", "p_name", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt", "s_ReadCntTotUsed", "s_COI",
+	VecStr cols{"s_Sample", "p_name", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt", "s_ReadCntTotUsed", "s_COI",
 		"h_SampCnt", "h_SampFrac", "h_PopFrac", "p_TotalPopulationSampCnt", "h_Consensus"};
+	if (hasUmis_) {
+		cols.insert(cols.begin() + 7, "s_UmiCntTotUsed");
+		cols.insert(cols.begin() + 6, "c_UmiCnt");
+	}
 	table ret(cols);
 	for (const auto & target : targets_) {
 		if (!njh::in(sample, target.second.detected_)) {
@@ -577,12 +695,12 @@ std::string PmoProject::sampleAcrossTargetsFasta(const std::string & sample) con
 		if (target.second.detected_.end() == detected) {
 			continue;
 		}
-		uint64_t reads = 0;
+		uint64_t total = 0;
 		for (const auto & hap : detected->second) {
-			reads += hap.reads_;
+			total += hap.count_;
 		}
 		for (const auto clusPos : iter::range(detected->second.size())) {
-			ret << ">" << target.first << "." << clusPos << "_f" << (0 == reads ? 0.0 : detected->second[clusPos].reads_ / static_cast<double>(reads)) << "\n"
+			ret << ">" << target.first << "." << clusPos << "_f" << (0 == total ? 0.0 : detected->second[clusPos].count_ / static_cast<double>(total)) << "\n"
 					<< target.second.hapSeqs_.at(detected->second[clusPos].hapId_) << "\n";
 		}
 	}
@@ -684,7 +802,7 @@ Json::Value PmoProject::genHaplotypeRainbow(const VecStr & samples, const std::s
 				calls.append(samplePos->second);
 				calls.append(targetPos);
 				calls.append(rankByHapId.at(hap.hapId_));
-				calls.append(hap.reads_);
+				calls.append(hap.count_);
 			}
 		}
 		targetOut["samples"] = typedSamples;
@@ -693,6 +811,7 @@ Json::Value PmoProject::genHaplotypeRainbow(const VecStr & samples, const std::s
 	}
 
 	ret["hasAminoAcidCalls"] = hasAminoAcidCalls_;
+	ret["countName"] = countName();
 	ret["metaFields"] = njh::json::toJson(metaGroups_);
 	auto & sampleMetaOut = ret["sampleMeta"];
 	sampleMetaOut = Json::arrayValue;
@@ -757,15 +876,15 @@ PmoProject::SampleDistanceCalcs PmoProject::calcSampleDistances(const VecStr & s
 				continue;
 			}
 			withData.emplace(detected.first);
-			std::map<uint32_t, uint64_t> readsByHapId;
-			uint64_t totalReads = 0;
+			std::map<uint32_t, uint64_t> countByHapId;
+			uint64_t total = 0;
 			for (const auto & hap : detected.second) {
-				readsByHapId[hap.hapId_] += hap.reads_;
-				totalReads += hap.reads_;
+				countByHapId[hap.hapId_] += hap.count_;
+				total += hap.count_;
 			}
-			for (const auto & hap : readsByHapId) {
+			for (const auto & hap : countByHapId) {
 				rows.emplace_back(HapsEncodedMatrix::SampTarHapAbund{detected.first, target.first, estd::to_string(hap.first),
-						totalReads > 0 ? hap.second / static_cast<double>(totalReads) : 1.0 / readsByHapId.size()});
+						total > 0 ? hap.second / static_cast<double>(total) : 1.0 / countByHapId.size()});
 			}
 		}
 	}
@@ -1000,7 +1119,9 @@ PmoProject::AminoAcidTables PmoProject::genAminoAcidTables(const VecStr & sample
 		std::map<std::string, AlleleCounts> alleles_;
 	};
 	struct SampleAllele {
+		uint64_t count_{0}; /**< reads or UMIs, what the frequencies come from*/
 		uint64_t reads_{0};
+		uint64_t umis_{0};
 		uint32_t haps_{0};
 	};
 	std::map<Position, PositionCounts> positions;
@@ -1019,7 +1140,9 @@ PmoProject::AminoAcidTables PmoProject::genAminoAcidTables(const VecStr & sample
 			for (const auto & hap : detected->second) {
 				for (const auto & call : target.second.hapAminoAcids_.at(hap.hapId_)) {
 					auto & allele = ret[Position{call.transcript_, call.pos_}][target.first][call.aa_];
+					allele.count_ += hap.count_;
 					allele.reads_ += hap.reads_;
+					allele.umis_ += hap.umis_;
 					++allele.haps_;
 					auto & posCounts = positions[Position{call.transcript_, call.pos_}];
 					posCounts.gene_ = call.gene_;
@@ -1054,6 +1177,9 @@ PmoProject::AminoAcidTables PmoProject::genAminoAcidTables(const VecStr & sample
 	//the column names are set before making the table so its column positions are right
 	VecStr sampleCols{"sample", "Gene_ID", "Gene_Transcript_ID", "AA_Change", "reference_AA_pos", "reference_AA", "AA", "is_reference",
 			"reads", "within_sample_freq"};
+	if (hasUmis_) {
+		sampleCols.insert(sampleCols.begin() + 9, "umis");
+	}
 	if (hasGeneNames_) {
 		sampleCols.insert(sampleCols.begin() + 2, "Gene");
 	}
@@ -1064,13 +1190,13 @@ PmoProject::AminoAcidTables PmoProject::genAminoAcidTables(const VecStr & sample
 			if (position.second.end() == bestSearch) {
 				uint64_t bestReads = 0;
 				for (auto targetSearch = position.second.begin(); targetSearch != position.second.end(); ++targetSearch) {
-					uint64_t reads = 0;
+					uint64_t total = 0;
 					for (const auto & allele : targetSearch->second) {
-						reads += allele.second.reads_;
+						total += allele.second.count_;
 					}
-					if (position.second.end() == bestSearch || reads > bestReads) {
+					if (position.second.end() == bestSearch || total > bestReads) {
 						bestSearch = targetSearch;
-						bestReads = reads;
+						bestReads = total;
 					}
 				}
 			}
@@ -1078,7 +1204,7 @@ PmoProject::AminoAcidTables PmoProject::genAminoAcidTables(const VecStr & sample
 			uint64_t bestReads = 0;
 			uint32_t bestHaps = 0;
 			for (const auto & allele : best) {
-				bestReads += allele.second.reads_;
+				bestReads += allele.second.count_;
 				bestHaps += allele.second.haps_;
 			}
 			auto & posCounts = positions[position.first];
@@ -1091,7 +1217,7 @@ PmoProject::AminoAcidTables PmoProject::genAminoAcidTables(const VecStr & sample
 				counts.haps_ += allele.second.haps_;
 				++counts.samples_;
 				//haplotypes without reads count equally
-				const double frac = bestReads > 0 ? allele.second.reads_ / static_cast<double>(bestReads) : allele.second.haps_ / static_cast<double>(bestHaps);
+				const double frac = bestReads > 0 ? allele.second.count_ / static_cast<double>(bestReads) : allele.second.haps_ / static_cast<double>(bestHaps);
 				counts.fracSum_ += frac;
 				fracs[allele.first] = frac;
 			}
@@ -1109,6 +1235,9 @@ PmoProject::AminoAcidTables PmoProject::genAminoAcidTables(const VecStr & sample
 						njh::pasteAsStr(posCounts.refAA_, position.first.second, isRef ? "" : aa),
 						position.first.second, posCounts.refAA_, aa, isRef ? "TRUE" : "FALSE",
 						best.at(aa).reads_, fracs.at(aa)));
+				if (hasUmis_) {
+					ret.samples_.content_.back().insert(ret.samples_.content_.back().begin() + 9, estd::to_string(best.at(aa).umis_));
+				}
 				if (hasGeneNames_) {
 					ret.samples_.content_.back().insert(ret.samples_.content_.back().begin() + 2, posCounts.geneName_.empty() ? "NA" : posCounts.geneName_);
 				}
@@ -1178,6 +1307,211 @@ table PmoProject::aminoAcidChangesFor(const VecStr & samples, const VecStr & tar
 
 table PmoProject::sampleAminoAcidsFor(const VecStr & samples, const VecStr & targets) const {
 	return genAminoAcidTables(knownLibrarySamples(samples), knownTargets(targets)).samples_;
+}
+
+}  // namespace njhseq
+
+namespace njhseq {
+
+PmoStageCounts::PmoStageCounts(const pmo::PortableMicrohaplotypeObject & pmoObj) {
+	if (!pmoObj.read_counts_by_stage_.has_value()) {
+		return;
+	}
+	std::unordered_map<std::string, uint32_t> stagePositions;
+	std::unordered_map<std::string, uint32_t> extraPositions;
+	//a stage not seen before goes right after the stage listed before it, or first when it's listed first, so lists that only have some of the stages keep the order
+	const auto addStage = [this, &stagePositions](const std::string & stage, const std::string & previous) {
+		auto insertAt = previous.empty() ? stages_.begin() : std::find(stages_.begin(), stages_.end(), previous) + 1;
+		stages_.insert(insertAt, stage);
+		stagePositions.clear();
+		for (const auto pos : iter::range<uint32_t>(stages_.size())) {
+			stagePositions[stages_[pos]] = pos;
+		}
+	};
+	//first the order of the stages and extra fields
+	for (const auto & run : pmoObj.read_counts_by_stage_.value()) {
+		for (const auto & library : run.read_counts_by_library_sample_by_stage_) {
+			if (!library.read_counts_for_targets_.has_value()) {
+				continue;
+			}
+			for (const auto & target : library.read_counts_for_targets_.value()) {
+				std::string previous;
+				for (const auto & stage : target.stages_) {
+					if (!njh::in(stage.stage_, stagePositions)) {
+						addStage(stage.stage_, previous);
+					}
+					previous = stage.stage_;
+					for (const auto & extra : stage.extras_) {
+						if (extra.second.is_number() && !njh::in(extra.first, extraPositions)) {
+							extraPositions[extra.first] = extraFields_.size();
+							extraFields_.emplace_back(extra.first);
+						}
+					}
+				}
+			}
+		}
+	}
+	std::map<std::string, uint32_t> repeated;
+	for (const auto & run : pmoObj.read_counts_by_stage_.value()) {
+		for (const auto & library : run.read_counts_by_library_sample_by_stage_) {
+			const auto & sample = pmoObj.library_sample_info_.at(library.library_sample_id_).library_sample_name_;
+			auto & libraryCounts = libraries_[sample];
+			if (std::numeric_limits<uint32_t>::max() != library.total_raw_count_) {
+				libraryCounts.totalRaw_ = library.total_raw_count_;
+			}
+			if (!library.read_counts_for_targets_.has_value()) {
+				continue;
+			}
+			for (const auto & target : library.read_counts_for_targets_.value()) {
+				const auto & targetName = pmoObj.target_info_.at(target.target_id_).target_name_;
+				if (njh::in(targetName, libraryCounts.targets_)) {
+					++repeated[sample];
+					continue;
+				}
+				targets_.emplace(targetName);
+				auto & counts = libraryCounts.targets_[targetName];
+				for (const auto & stage : target.stages_) {
+					StageCount count{stagePositions.at(stage.stage_), std::numeric_limits<uint32_t>::max() == stage.reads_ ? std::nan("") : static_cast<double>(stage.reads_), {}};
+					for (const auto & extra : stage.extras_) {
+						if (extra.second.is_number()) {
+							count.extras_[extraPositions.at(extra.first)] = extra.second.get<double>();
+						}
+					}
+					counts.emplace_back(count);
+				}
+			}
+		}
+	}
+	for (const auto & rep : repeated) {
+		std::cerr << __PRETTY_FUNCTION__ << ", warning, " << rep.first << " has more than one set of read counts by stage for " << rep.second << " targets, only using the first of each" << std::endl;
+	}
+}
+
+bool PmoStageCounts::empty() const {
+	return stages_.empty() && libraries_.empty();
+}
+
+bool PmoStageCounts::hasLibrarySample(const std::string & sample) const {
+	return njh::in(sample, libraries_);
+}
+
+bool PmoStageCounts::hasTarget(const std::string & target) const {
+	return njh::in(target, targets_);
+}
+
+Json::Value PmoStageCounts::genJson() const {
+	Json::Value ret;
+	ret["stages"] = njh::json::toJson(stages_);
+	ret["extraFields"] = njh::json::toJson(extraFields_);
+	ret["rows"] = Json::arrayValue;
+	return ret;
+}
+
+Json::Value PmoStageCounts::genRow(const std::string & name, const std::optional<uint64_t> & totalRaw, const std::vector<const std::vector<StageCount> *> & counts) const {
+	std::vector<double> reads(stages_.size(), 0);
+	std::vector<bool> hasReads(stages_.size(), false);
+	std::vector<std::vector<double>> extras(extraFields_.size(), std::vector<double>(stages_.size(), 0));
+	std::vector<std::vector<bool>> hasExtras(extraFields_.size(), std::vector<bool>(stages_.size(), false));
+	for (const auto & targetCounts : counts) {
+		for (const auto & count : *targetCounts) {
+			if (!std::isnan(count.reads_)) {
+				reads[count.stage_] += count.reads_;
+				hasReads[count.stage_] = true;
+			}
+			for (const auto & extra : count.extras_) {
+				extras[extra.first][count.stage_] += extra.second;
+				hasExtras[extra.first][count.stage_] = true;
+			}
+		}
+	}
+	Json::Value row;
+	row["name"] = name;
+	row["totalRaw"] = totalRaw.has_value() ? Json::Value(Json::UInt64(totalRaw.value())) : Json::Value(Json::nullValue);
+	row["targets"] = static_cast<uint32_t>(counts.size());
+	auto & readsOut = row["reads"];
+	readsOut = Json::arrayValue;
+	for (const auto pos : iter::range(stages_.size())) {
+		readsOut.append(hasReads[pos] ? Json::Value(reads[pos]) : Json::Value(Json::nullValue));
+	}
+	auto & extrasOut = row["extras"];
+	extrasOut = Json::objectValue;
+	for (const auto extraPos : iter::range(extraFields_.size())) {
+		auto & extraOut = extrasOut[extraFields_[extraPos]];
+		extraOut = Json::arrayValue;
+		for (const auto pos : iter::range(stages_.size())) {
+			extraOut.append(hasExtras[extraPos][pos] ? Json::Value(extras[extraPos][pos]) : Json::Value(Json::nullValue));
+		}
+	}
+	return row;
+}
+
+Json::Value PmoStageCounts::librariesJson() const {
+	auto ret = genJson();
+	ret["targetNames"] = njh::json::toJson(targets_);
+	for (const auto & library : libraries_) {
+		std::vector<const std::vector<StageCount> *> counts;
+		for (const auto & target : library.second.targets_) {
+			counts.emplace_back(&target.second);
+		}
+		ret["rows"].append(genRow(library.first, library.second.totalRaw_, counts));
+	}
+	return ret;
+}
+
+Json::Value PmoStageCounts::targetJson(const std::string & target) const {
+	auto ret = genJson();
+	ret["target"] = target;
+	for (const auto & library : libraries_) {
+		auto search = library.second.targets_.find(target);
+		if (library.second.targets_.end() != search) {
+			ret["rows"].append(genRow(library.first, library.second.totalRaw_, {&search->second}));
+		}
+	}
+	return ret;
+}
+
+Json::Value PmoStageCounts::sampleJson(const std::string & sample) const {
+	auto ret = genJson();
+	ret["sample"] = sample;
+	const auto & library = libraries_.at(sample);
+	ret["totalRaw"] = library.totalRaw_.has_value() ? Json::Value(Json::UInt64(library.totalRaw_.value())) : Json::Value(Json::nullValue);
+	for (const auto & target : library.targets_) {
+		ret["rows"].append(genRow(target.first, library.totalRaw_, {&target.second}));
+	}
+	return ret;
+}
+
+std::string PmoStageCounts::tsv() const {
+	std::stringstream out;
+	out << "library_sample_name\ttotal_raw_count\ttarget_name\tstage_order\tstage\treads";
+	for (const auto & extra : extraFields_) {
+		out << "\t" << extra;
+	}
+	out << "\n";
+	const auto numStr = [](double num) {
+		std::stringstream ss;
+		ss << std::setprecision(15) << num;
+		return ss.str();
+	};
+	for (const auto & library : libraries_) {
+		const auto totalRaw = library.second.totalRaw_.has_value() ? estd::to_string(library.second.totalRaw_.value()) : std::string("NA");
+		for (const auto & target : library.second.targets_) {
+			auto counts = target.second;
+			std::stable_sort(counts.begin(), counts.end(), [](const StageCount & first, const StageCount & second) {
+				return first.stage_ < second.stage_;
+			});
+			for (const auto & count : counts) {
+				out << library.first << "\t" << totalRaw << "\t" << target.first << "\t" << count.stage_ + 1 << "\t" << stages_[count.stage_]
+						<< "\t" << (std::isnan(count.reads_) ? std::string("NA") : numStr(count.reads_));
+				for (const auto extraPos : iter::range<uint32_t>(extraFields_.size())) {
+					auto search = count.extras_.find(extraPos);
+					out << "\t" << (count.extras_.end() == search ? std::string("NA") : numStr(search->second));
+				}
+				out << "\n";
+			}
+		}
+	}
+	return out.str();
 }
 
 }  // namespace njhseq

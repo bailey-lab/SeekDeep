@@ -76,13 +76,19 @@ $(document).ready(function(){
 		var targets = _.uniq(rows.map(function(row){ return row["p_name"]; }));
 		var coiByTarget = {};
 		var totalReads = 0;
+		var totalUmis = 0;
+		var hasUmis = info["columnNames"].indexOf("c_UmiCnt") >= 0;
 		rows.forEach(function(row){
 			coiByTarget[row["p_name"]] = row["s_COI"];
 			totalReads += row["c_ReadCnt"];
+			if(hasUmis){
+				totalUmis += row["c_UmiCnt"];
+			}
 		});
 		var cois = Object.keys(coiByTarget).map(function(target){ return coiByTarget[target]; });
 		var summary = d3.select("#sampleSummary");
-		summary.append("div").text("Haplotypes detected in " + targets.length + " of " + info["targetCount"] + " targets, " + totalReads + " reads");
+		summary.append("div").text("Haplotypes detected in " + targets.length + " of " + info["targetCount"] + " targets, " + totalReads + " reads" + (hasUmis ? ", " + totalUmis + " UMIs" : ""));
+		addReadCountsLink("#sampleSummary", "", sampName);
 		if(cois.length > 0){
 			summary.append("div").text("Haplotypes per target: mean " + (cois.reduce(function(a, b){ return a + b; }, 0) / cois.length).toFixed(2)
 				+ ", max " + Math.max.apply(null, cois)
@@ -95,7 +101,7 @@ $(document).ready(function(){
 		createLinksTable("#notDetectedLinks", targetLinkPre, info["targetsNotDetected"], 8, "#999", "#FFF");
 		if(rows.length > 0){
 			new njhSampleChart("#sampleChartMaster", info, sampName + "_acrossTargets", "p_name", "c_AveragedFrac", "c_clusterID",
-				["p_name", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt", "h_SampCnt", "h_SampFrac"]);
+				sampleChartHoverCols(info, ["p_name", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt", "h_SampCnt", "h_SampFrac"]));
 			new njhTable("#sampTable", info, sampName + "_acrossTargets", false);
 			getJSON('/' + rName + '/sampleAcrossTargetsSeqs/' + sampleUrlName).then(function(seqData){
 				new njhSeqView("#dnaViewer", seqData);

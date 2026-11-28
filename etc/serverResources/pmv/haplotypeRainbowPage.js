@@ -233,6 +233,8 @@ function averageLinkageOrder(n, distFunc){
 function HaplotypeRainbow(rName, data, metaGroups, groupName, subGroupName){
 	var self = this;
 	self.rName = rName;
+	//what the fractions come from, reads or umis
+	self.countName = data["countName"] || "reads";
 	self.baseMetaFields = data["metaFields"];
 	self.metaFields = self.baseMetaFields.slice();
 	//groups from the between-sample distances, null until generated
@@ -1260,7 +1262,7 @@ HaplotypeRainbow.prototype.onHover = function(x, y, event){
 		if(0 === cellCalls.length){
 			html += "no haplotypes";
 		} else {
-			html += "<table style='margin-top:4px'><tr><th></th><th style='padding-right:8px'>haplotype</th><th style='padding-right:8px'>fraction</th><th style='padding-right:8px'>reads</th><th>samples with it</th></tr>";
+			html += "<table style='margin-top:4px'><tr><th></th><th style='padding-right:8px'>haplotype</th><th style='padding-right:8px'>fraction</th><th style='padding-right:8px'>" + self.countName + "</th><th>samples with it</th></tr>";
 			cellCalls.forEach(function(call){
 				html += "<tr" + (call.rank === spot.rank ? " style='font-weight:bold'" : "") + "><td><span style='display:inline-block;width:12px;height:12px;margin-right:4px;border:1px solid #000;background:" + self.colors[targetIdx][call.rank] + "'></span></td>"
 					+ "<td style='padding-right:8px'>" + esc(target["haps"][call.rank]) + "</td>"
@@ -1377,7 +1379,7 @@ HaplotypeRainbow.prototype.downloadSvg = function(){
 
 HaplotypeRainbow.prototype.downloadTable = function(){
 	var self = this;
-	var lines = [["library_sample_name", "target_name", "microhaplotype_name", "population_rank", "reads", "within_sample_freq"].concat(self.metaFields).join("\t")];
+	var lines = [["library_sample_name", "target_name", "microhaplotype_name", "population_rank", self.countName, "within_sample_freq"].concat(self.metaFields).join("\t")];
 	self.sampleOrder.forEach(function(sampleIdx){
 		self.targetOrder.forEach(function(targetIdx){
 			var target = self.targets[targetIdx];
@@ -1759,14 +1761,15 @@ $(document).ready(function(){
 		addPanelOnlyHead("#mainContent", "Amino Acids in These Samples");
 		addDiv("#mainContent", "aminoAcidNote");
 		d3.select("#aminoAcidNote").append("p")
-			.text("Every amino acid at each typed position, the reference first. AlleleFrequency is the mean within sample read frequency over the samples typed at the position (SampleTotal), "
+			.text("Every amino acid at each typed position, the reference first. AlleleFrequency is the mean within sample " + ("umis" === data["countName"] ? "UMI" : "read") + " frequency over the samples typed at the position (SampleTotal), "
 				+ "SamplePrevalence is the fraction of those samples with the amino acid, AlleleCount and AlleleTotal count sample haplotypes.");
 		addDiv("#mainContent", "aminoAcidTable");
 		addPanelOnlyHead("#mainContent", "Amino Acids by Sample");
 		addDiv("#mainContent", "sampleAminoAcidNote");
 		d3.select("#sampleAminoAcidNote").append("p")
 			.text("The amino acids each sample has at each typed position, using the same target as the table above. reads is the sample's reads for the amino acid "
-				+ "and within_sample_freq is that over the sample's reads at the position. Search a column, e.g. AA_Change for K76T, "
+				+ ("umis" === data["countName"] ? "and umis its UMIs, within_sample_freq is the UMIs over the sample's UMIs at the position. " : "and within_sample_freq is that over the sample's reads at the position. ")
+				+ "Search a column, e.g. AA_Change for K76T, "
 				+ "then Download Filtered to save the matching rows, or show only those samples in the plot.");
 		var showSamplesRow = d3.select("#sampleAminoAcidNote").append("div");
 		var showSamplesMessage;
