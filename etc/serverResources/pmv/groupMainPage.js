@@ -45,7 +45,7 @@ $(document).ready(function(){
 		postJSON("/" + rName + "/groupSampInfo/" + projectName + "/" + groupName + "/" + subGroupName, {"sampNames":names["groupSamples"]}).then(function(sampInfo){
 			//create sample table
 			var sampleTable = new njhTable("#sampTable", sampInfo, names["projectName"] + "_sampInfo", false);
-			var sampleChart = new njhSampleChart("#sampleChartMaster", sampInfo, names["projectName"] + "_" + groupName + "_" + subGroupName +  "_sampChart","s_Sample", "c_AveragedFrac","h_popUID", ["s_Sample", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt"]);
+			var sampleChart = new njhSampleChart("#sampleChartMaster", sampInfo, names["projectName"] + "_" + groupName + "_" + subGroupName +  "_sampChart","s_Sample", "c_AveragedFrac","h_popUID", sampleChartHoverCols(sampInfo, ["s_Sample", "h_popUID", "c_clusterID", "c_AveragedFrac", "c_ReadCnt"]));
 			var popUrls = ["/" + rName + "/groupPopInfo/" + projectName + "/" + groupName + "/" + subGroupName]
 			popUrls.push("/" + rName + "/groupPopSeqData/" + projectName + "/" + groupName + "/" + subGroupName);
 			popUrls.push("/" + rName + "/groupHapIdTable/" + projectName + "/" + groupName + "/" + subGroupName);
