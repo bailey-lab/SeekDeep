@@ -406,11 +406,20 @@ void SeekDeepSetUp::setUpClusterDown(clusterDownPars & pars) {
 	setOption(pars.sortBy, "--sortBy", "Sort Clusters By");
 	pars.additionalOut = setOption(pars.additionalOutLocationFile,
 			"--additionalOut", "Additional out filename for sorting final results", false, "Additional Output");
-	setOption(pars.collapsingTandems, "--collapseTandems", "Collapsing clusters if they only differ by gaps in tandem repeats");
+	setOption(pars.collapsingTandems, "--collapseTandems", "Collapsing clusters if they only differ by gaps in tandem repeats of any repeat unit size");
+	bool doNotCollapseDiTriTandems = false;
+	setOption(doNotCollapseDiTriTandems, "--doNotCollapseDiTriTandems", "Don't collapse clusters that only differ by gaps in di- and trinucleotide tandem repeats, which is done by default (--collapseTandems with repeat unit sizes 2 to 3)");
+	if (!pars.collapsingTandems && !doNotCollapseDiTriTandems) {
+		pars.collapsingTandems = true;
+		pars.collapseTandemPars.minRepeatUnitSize = 2;
+		pars.collapseTandemPars.maxRepeatUnitSize = 3;
+	}
 	setOption(pars.collapseTandemPars.freqCutoff, "--collapseTandemsFreqMultiplier", "When collapse tandem repeat gaps, larger cluster's frequency must be this many times the frequency of the smaller cluster");
 	pars.collapseTandemPars.allowableMismatches.lqMismatches_ = 1;
 	setOption(pars.collapseTandemPars.allowableMismatches.lqMismatches_, "--collapseTandemsLowQualityMismatchesAllowed", "When collapse tandem repeat gaps, allow this many low quality mismatches to also exist");
 	setOption(pars.collapseTandemPars.allowableTandems, "--collapseTandemsAllowableTandems", "When collapse tandem repeat gaps, allow this many tandem repeat gap to allow collapse");
+	setOption(pars.collapseTandemPars.minRepeatUnitSize, "--collapseTandemsMinRepeatUnitSize", "When collapse tandem repeat gaps, only collapse gaps whose repeat unit is at least this long (e.g. 2 to leave homopolymers alone)");
+	setOption(pars.collapseTandemPars.maxRepeatUnitSize, "--collapseTandemsMaxRepeatUnitSize", "When collapse tandem repeat gaps, only collapse gaps whose repeat unit is at most this long (e.g. 3 for di- and trinucleotide repeats), 0 for any");
 
 	setOption(pars_.colOpts_.alignOpts_.noAlign_, "--noAlignCompare",
 			"Do comparisons without globally aligning", false, "Alignment");

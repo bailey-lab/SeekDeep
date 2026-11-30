@@ -826,11 +826,20 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
     pars.breakoutPars.useErrorModel = true;
   }
 
-  setUp. setOption(pars.collapsingTandems, "--collapseTandems", "Collapsing clusters if they only differ by gaps in tandem repeats");
+  setUp. setOption(pars.collapsingTandems, "--collapseTandems", "Collapsing clusters if they only differ by gaps in tandem repeats of any repeat unit size");
+  bool doNotCollapseDiTriTandems = false;
+  setUp.setOption(doNotCollapseDiTriTandems, "--doNotCollapseDiTriTandems", "Don't collapse clusters that only differ by gaps in di- and trinucleotide tandem repeats, which is done by default (--collapseTandems with repeat unit sizes 2 to 3)");
+  if (!pars.collapsingTandems && !doNotCollapseDiTriTandems) {
+    pars.collapsingTandems = true;
+    pars.collapseTandemPars.minRepeatUnitSize = 2;
+    pars.collapseTandemPars.maxRepeatUnitSize = 3;
+  }
   setUp.setOption(pars.collapseTandemPars.freqCutoff, "--collapseTandemsFreqMultiplier", "When collapse tandem repeat gaps, larger cluster's frequency must be this many times the frequency of the smaller cluster");
   pars.collapseTandemPars.allowableMismatches.lqMismatches_ = 1;
   setUp.setOption(pars.collapseTandemPars.allowableMismatches.lqMismatches_, "--collapseTandemsLowQualityMismatchesAllowed", "When collapse tandem repeat gaps, allow this many low quality mismatches to also exist");
   setUp.setOption(pars.collapseTandemPars.allowableTandems, "--collapseTandemsAllowableTandems", "When collapse tandem repeat gaps, allow this many tandem repeat gap to allow collapse");
+  setUp.setOption(pars.collapseTandemPars.minRepeatUnitSize, "--collapseTandemsMinRepeatUnitSize", "When collapse tandem repeat gaps, only collapse gaps whose repeat unit is at least this long (e.g. 2 to leave homopolymers alone)");
+  setUp.setOption(pars.collapseTandemPars.maxRepeatUnitSize, "--collapseTandemsMaxRepeatUnitSize", "When collapse tandem repeat gaps, only collapse gaps whose repeat unit is at most this long (e.g. 3 for di- and trinucleotide repeats), 0 for any");
 
   double kDistCutOff = .90;
   uint32_t kLenComp = 6;
