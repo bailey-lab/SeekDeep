@@ -71,6 +71,8 @@ struct KmerClusteringRatePars {
 
   uint32_t subSamplingMinAmount_ = 500;
 
+  //split the input into sub groups of equal size instead of groups of subSamplingAmount_ and a smaller left over group
+  bool evenSubGroups_ = true;
 
   KmerClusteringRatePars() {
 
@@ -696,7 +698,10 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   bool readLengthDiffSet = setUp.setOption(pars.readLengthMinDiff, "--readLengthMinDiff", "The Read Length Mininum Difference to form a connection");
 
   setUp.setOption(pars.subSamplingAmount_, "--subSamplingAmount", "Amount to sub-sample for each group to run initial clustering on to save on memory and speed, the input be divied in groups of this size and clustering ran on each group");
-  setUp.setOption(pars.subSamplingMinAmount_, "--subSamplingMinAmount", "Minimum amount in a sub grouping if multiple groups");
+  setUp.setOption(pars.subSamplingMinAmount_, "--subSamplingMinAmount", "Minimum amount in a sub grouping if multiple groups, only used with --noEvenSubGroups");
+  bool noEvenSubGroups = false;
+  setUp.setOption(noEvenSubGroups, "--noEvenSubGroups", "Split the input into groups of --subSamplingAmount and a smaller left over group (skipped if under --subSamplingMinAmount) instead of the default equal sized groups (the read count divided by --subSamplingAmount, rounded, groups)");
+  pars.evenSubGroups_ = !noEvenSubGroups;
   if(pars.subSamplingMinAmount_ > pars.subSamplingAmount_){
     setUp.failed_ = true;
     setUp.addWarning(njh::pasteAsStr("--subSamplingMinAmount:", pars.subSamplingMinAmount_, " can't be greater than --subSamplingAmount:", pars.subSamplingAmount_));
@@ -959,8 +964,13 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
       });
     }
 
+    const uint64_t numEvenGroups = std::max<uint64_t>(1, std::llround(allInputReads.size() / static_cast<double>(pars.subSamplingAmount_)));
     for(const auto & inputSeq : allInputReads){
-      inputReadsGrouped[totalReadCnt/pars.subSamplingAmount_].emplace_back(inputSeq);
+      if(pars.evenSubGroups_){
+        inputReadsGrouped[(static_cast<uint64_t>(totalReadCnt) * numEvenGroups) / allInputReads.size()].emplace_back(inputSeq);
+      }else{
+        inputReadsGrouped[totalReadCnt/pars.subSamplingAmount_].emplace_back(inputSeq);
+      }
       ++totalReadCnt;
     }
   }
@@ -971,7 +981,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   //instead of total readc ount, make it the sub sampling amount otherwise could be very high
   uint32_t clustersizeCutOff = processRunCutoff(pars.sizeCutOffStr, std::min(pars.subSamplingAmount_, totalReadCnt));
   if(setUp.pars_.verbose_){
-    std::cout << njh::bashCT::bold << "Read in " << totalReadCnt << " sequences and grouped into " << inputReadsGrouped.size() << " sub groups of size: " << pars.subSamplingAmount_ << std::endl;;
+    std::cout << njh::bashCT::bold << "Read in " << totalReadCnt << " sequences and grouped into " << inputReadsGrouped.size() << " sub groups of " << (pars.evenSubGroups_ ? "equal size near: " : "size: ") << pars.subSamplingAmount_ << std::endl;;
 
     std::cout << "Cluster Cut off based on " << pars.sizeCutOffStr << " and " << std::min(pars.subSamplingAmount_, totalReadCnt) << " is " << clustersizeCutOff << njh::bashCT::reset
               << std::endl;
