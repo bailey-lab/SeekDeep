@@ -121,7 +121,7 @@ void SeekDeepSetUp::setUpClusterDown(clusterDownPars & pars) {
 		tempOut << "--parFreqs [option] : The minimum frequency multiplier "
 				"reads must have in order to be considered to be a possible "
 				"parent of a chimera or for sequences to be collapsed on gaps "
-				"in tandem repeats, defaults to 2" << std::endl;
+				"in tandem repeats, defaults to 5 with --illumina, 2 otherwise" << std::endl;
 		tempOut << njh::bashCT::bold << "Technology Specific flags"
 				<< njh::bashCT::reset << std::endl;
 		tempOut
@@ -390,12 +390,12 @@ void SeekDeepSetUp::setUpClusterDown(clusterDownPars & pars) {
 
 
 	pars_.chiOpts_.checkChimeras_ = true;
-	pars_.chiOpts_.parentFreqs_ = 2;
+	pars_.chiOpts_.parentFreqs_ = pars.illumina ? 5 : 2;
 	bool dontMarkChimeras = false;
 	setOption(dontMarkChimeras, "--noMarkChimeras", "Don't do chimera marking", false, "Chimeras");
 	pars_.chiOpts_.checkChimeras_ = !dontMarkChimeras;
 	setOption(pars_.chiOpts_.parentFreqs_, "--parFreqs",
-			"Parent freq multiplier cutoff", false, "Chimeras");
+			"Parent freq multiplier cutoff, a possible chimera's parents must each be at least this many times its frequency (defaults to 5 with --illumina, 2 otherwise)", false, "Chimeras");
 	setOption(pars_.chiOpts_.keepLowQaulityMismatches_, "--chiKeepLowQaulityMismatches", "When marking chimeras also consider low quality mismatches, these are removed by default to prevent errors from incorrectly mising chimeras but could also hurt chimera marking", false, "Chimeras");
 
 	setOption(pars_.chiOpts_.posSpacing_, "--chiPosSpacing", "The amount of shared sequence inbetween difference to consider a sequence a chimera of two parent sequences", false, "Chimeras");
