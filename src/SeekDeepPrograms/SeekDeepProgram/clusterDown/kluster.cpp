@@ -74,6 +74,9 @@ struct KmerClusteringRatePars {
   //split the input into sub groups of equal size instead of groups of subSamplingAmount_ and a smaller left over group
   bool evenSubGroups_ = true;
 
+  //initial clusters must have more than this fraction of the size cut off reads to get a consensus
+  double initialCutOffFrac_ = 0.75;
+
   KmerClusteringRatePars() {
 
 
@@ -702,6 +705,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   bool noEvenSubGroups = false;
   setUp.setOption(noEvenSubGroups, "--noEvenSubGroups", "Split the input into groups of --subSamplingAmount and a smaller left over group (skipped if under --subSamplingMinAmount) instead of the default equal sized groups (the read count divided by --subSamplingAmount, rounded, groups)");
   pars.evenSubGroups_ = !noEvenSubGroups;
+  setUp.setOption(pars.initialCutOffFrac_, "--initialCutOffFrac", "Initial clusters need more than this fraction of the --sizeCutOff reads to get a consensus; all reads are then mapped to these and the full --sizeCutOff is applied to the final clusters");
   if(pars.subSamplingMinAmount_ > pars.subSamplingAmount_){
     setUp.failed_ = true;
     setUp.addWarning(njh::pasteAsStr("--subSamplingMinAmount:", pars.subSamplingMinAmount_, " can't be greater than --subSamplingAmount:", pars.subSamplingAmount_));
@@ -1108,9 +1112,9 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   setUp.rLog_.logCurrentTime("Building Consensus Sequences");
 
   uint32_t totalClusterCount = 0;
-
+  const uint32_t initialClusterCutOff = static_cast<uint32_t>(std::floor(clustersizeCutOff * pars.initialCutOffFrac_));
   for (const auto vecPos : iter::range(outReads.size())) {
-    if (outReads[vecPos].size() > clustersizeCutOff) {
+    if (outReads[vecPos].size() > initialClusterCutOff) {
       ++totalClusterCount;
     }else{
       if(pars.development) {
@@ -1142,14 +1146,14 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
 
     std::function<void()> buildConsensus = [&readPositionsQueue,&consensusMut,
         &consensusReads,&outReads,&alignerObj,
-        &setUp,&pars,&clustersizeCutOff,
+        &setUp,&pars,&initialClusterCutOff,
         &alignPool,&pbar,&repDir](){
       uint32_t vecPos = std::numeric_limits<uint32_t>::max();
 
       auto curThreadAligner = alignPool.popAligner();
       while(readPositionsQueue.getVal(vecPos)){
-        //if below cluster cut off size throw out
-        if (outReads[vecPos].size() > clustersizeCutOff) {
+        //if below the initial cluster cut off size throw out
+        if (outReads[vecPos].size() > initialClusterCutOff) {
           //std::cout << "setUp.pars_.verbose_: " << njh::colorBool(setUp.pars_.verbose_) << std::endl;
           //std::cout << consensusReads.size() << consensusReads.size() << std::endl;
 
