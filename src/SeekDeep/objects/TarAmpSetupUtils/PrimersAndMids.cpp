@@ -26,7 +26,7 @@
 //
 #include "PrimersAndMids.hpp"
 
-#include <njhseq/objects/kmer/SimpleKmerHash.hpp>
+#include <njhseq/objects/kmer/TwoBitKmerEncoder.hpp>
 #include <njhseq/objects/dataContainers/tables/TableReader.hpp>
 #include <njhseq/objects/kmer/KmerGatherer.hpp>
 #include <njhseq/objects/kmer/KmerCollectionIO.hpp>
@@ -302,10 +302,10 @@ table PrimersAndMids::genLenCutOffs(const VecStr & targets) const {
 	return ret;
 }
 
-table PrimersAndMids::genKmerCounts(const VecStr & targets) const {
+table PrimersAndMids::genKmerCounts(const VecStr & targets, uint32_t kmerLength) const {
 	table outTab(VecStr{"set", "kmer"});
 	outTab.hasHeader_ = false;
-	SimpleKmerHash hasher;
+	const TwoBitKmerEncoder hasher(kmerLength);
 	for(const auto & tar : targets){
 		if (!hasTarget(tar)) {
 			std::stringstream ss;
@@ -314,7 +314,7 @@ table PrimersAndMids::genKmerCounts(const VecStr & targets) const {
 			throw std::runtime_error { ss.str() };
 		}
 		for(const auto hashedKmer : allKmersPerTarget_.at(tar)){
-			outTab.addRow(tar, hasher.reverseHash(hashedKmer));
+			outTab.addRow(tar, hasher.decode(hashedKmer));
 		}
 	}
 	return outTab;

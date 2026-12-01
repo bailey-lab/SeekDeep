@@ -132,7 +132,11 @@ public:
 	[[nodiscard]] table genLenCutOffs(const VecStr & targets) const;
 	[[nodiscard]] table genOverlapStatuses(const VecStr & targets) const;
 
-  [[nodiscard]] table genKmerCounts(const VecStr & targets) const;
+  /**
+   * @brief The k-mers of the targets as a headerless table of target and k-mer, decoded from allKmersPerTarget_
+   * @param kmerLength the length of the k-mers in allKmersPerTarget_
+   */
+  [[nodiscard]] table genKmerCounts(const VecStr & targets, uint32_t kmerLength) const;
 
 
 	[[nodiscard]] std::vector<seqInfo> getRefSeqs(const VecStr & targets) const;

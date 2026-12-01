@@ -28,7 +28,7 @@
 #include <njhseq/ProgramRunners.h>
 #include <njhseq/objects/kmer/KmerGatherer.hpp>
 #include <TwoBit.h>
-#include <njhseq/objects/kmer/SimpleKmerHash.hpp>
+#include <njhseq/objects/kmer/TwoBitKmerEncoder.hpp>
 
 namespace njhseq {
 

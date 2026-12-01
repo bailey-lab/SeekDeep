@@ -3,7 +3,7 @@
 //
 #include "SeekDeepPrograms/SeekDeepProgram/SeekDeepRunner.hpp"
 
-#include <njhseq/objects/kmer/SimpleKmerHash.hpp>
+#include <njhseq/objects/kmer/TwoBitKmerEncoder.hpp>
 #include <njhseq/objects/kmer/KmerSetInvertedIndex.hpp>
 #include <njhseq/objects/kmer/KmerCollectionReadMatcher.hpp>
 
@@ -41,7 +41,7 @@ struct MultihitSplitter {
 	 * @param allowed by index order, the targets a stretch may come from
 	 * @param maxSpan by index order, the longest a stretch of that target can be
 	 */
-	static std::vector<Segment> findSegments(const std::string & seq, const KmerSetInvertedIndex & index, const SimpleKmerHash & hasher,
+	static std::vector<Segment> findSegments(const std::string & seq, const KmerSetInvertedIndex & index, const TwoBitKmerEncoder & hasher,
 			uint32_t klen, const std::vector<char> & allowed, const std::vector<uint32_t> & maxSpan, const Pars & pars) {
 		std::vector<Segment> done;
 		if (seq.size() <= klen) {
@@ -50,10 +50,10 @@ struct MultihitSplitter {
 		//the stretch currently open for each target and orientation, index*2 + revComp
 		std::vector<int64_t> open(index.setNames_.size() * 2, -1);
 		std::vector<Segment> all;
-		for (uint32_t pos = 0; pos < seq.size() - klen + 1; ++pos) {
+		hasher.forEachKmer(seq, [&](size_t kmerPos, uint64_t fwd, uint64_t rev) {
+			const auto pos = static_cast<uint32_t>(kmerPos);
 			for (const bool revComp : {false, true}) {
-				const uint64_t hash = revComp ? hasher.revCompHash(seq, pos, klen) : hasher.hash(seq, pos, klen);
-				const auto search = index.kmerToSet_.find(hash);
+				const auto search = index.kmerToSet_.find(revComp ? rev : fwd);
 				if (search == index.kmerToSet_.end() || (search->second & KmerSetInvertedIndex::SHARED_FLAG)) {
 					continue;
 				}
@@ -74,7 +74,7 @@ struct MultihitSplitter {
 				openIdx = static_cast<int64_t>(all.size());
 				all.emplace_back(Segment{setIdx, revComp, pos, pos + klen, 1, pos});
 			}
-		}
+		});
 		for (const auto & seg : all) {
 			if (seg.kmers_ >= pars.minKmers_) {
 				done.emplace_back(seg);
@@ -103,7 +103,7 @@ struct TrimRegion {
 	 * @brief The part of a read, in the region's forward direction, that holds this region
 	 * @return the first base and one past the last base, 0,0 if the region isn't in the read
 	 */
-	std::pair<uint32_t, uint32_t> find(const std::string & seq, const SimpleKmerHash & hasher, uint32_t klen, const MultihitSplitter::Pars & pars) const {
+	std::pair<uint32_t, uint32_t> find(const std::string & seq, const TwoBitKmerEncoder & hasher, uint32_t klen, const MultihitSplitter::Pars & pars) const {
 		const auto segments = MultihitSplitter::findSegments(seq, *index_, hasher, klen, std::vector<char>{1}, std::vector<uint32_t>{maxSpan_}, pars);
 		//the stretch with the most k-mers, with the stretches beside it that still fit within the longest the region can be (an error dense
 		//patch breaks a region up), a second copy of the region further along doesn't fit
@@ -510,7 +510,7 @@ int SeekDeepRunner::extractorByKmerMatching(const njh::progutils::CmdArgs &input
   const njhseq::KmerCollectionReadMatcher kmerMatcher(ids.allKmersPerTarget_, extractionKmer, useInvertedKmerIndex);
   const auto & kmerTargetNames = kmerMatcher.names();
 
-  const SimpleKmerHash splitHasher;
+  const TwoBitKmerEncoder splitHasher(extractionKmer);
   //the trimming regions, output is by region instead of by amplified target
   std::unique_ptr<PrimersAndMids> trimIds;
   std::list<KmerSetInvertedIndex::SetMap> trimRegionKmers; //the indexes are kept by the address of these
@@ -555,7 +555,7 @@ int SeekDeepRunner::extractorByKmerMatching(const njh::progutils::CmdArgs &input
       //a region's primers can be in the other direction to the amplified primers
       std::unordered_set<uint64_t> regionKmersRevComp;
       for(const auto kmer : regionKmers){
-        regionKmersRevComp.emplace(splitHasher.hash(splitHasher.revCompReverseHash(kmer)));
+        regionKmersRevComp.emplace(splitHasher.revComp(kmer));
       }
       const auto countShared = [](const std::unordered_set<uint64_t> & kmers, const std::unordered_set<uint64_t> & targetKmers){
         uint32_t count = 0;

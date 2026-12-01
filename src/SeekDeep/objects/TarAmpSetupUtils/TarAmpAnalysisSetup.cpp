@@ -28,6 +28,7 @@
 #include "TarAmpAnalysisSetup.hpp"
 #include "SeekDeep/objects/IlluminaUtils/ReadPairsOrganizer.hpp"
 #include "SeekDeep/objects/TarAmpSetupUtils/SampleFileNameGenerator.hpp"
+#include <njhseq/objects/kmer/KmerCollectionIO.hpp>
 
 namespace njhseq {
 
@@ -738,7 +739,7 @@ void TarAmpAnalysisSetup::writeOutIdFiles() {
 		auto overlapStatuses = idsMids_->genOverlapStatuses(tarCombo);
 
     if(!idsMids_->allKmersPerTarget_.empty()){
-      auto uniqKmers = idsMids_->genKmerCounts(tarCombo);
+      auto uniqKmers = idsMids_->genKmerCounts(tarCombo, KmerCollectionIO::getKmerLength(pars_.uniqueKmersPerTarget));
       auto uniqKmersOutOpts = TableIOOpts::genTabFileOut(
           njh::files::make_path(idsDir_,
                                 collapseIdx + "_uniqueKmers.tab.txt.gz"));

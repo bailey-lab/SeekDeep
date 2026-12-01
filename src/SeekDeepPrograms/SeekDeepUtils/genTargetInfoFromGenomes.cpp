@@ -8,7 +8,7 @@
 
 #include <njhseq/objects/kmer/KmerGatherer.hpp>
 #include <njhseq/objects/kmer/KmerCollectionIO.hpp>
-#include <njhseq/objects/kmer/SimpleKmerHash.hpp>
+#include <njhseq/objects/kmer/TwoBitKmerEncoder.hpp>
 
 
 namespace njhseq {
@@ -220,7 +220,7 @@ int SeekDeepUtilsRunner::genTargetInfoFromGenomes(const njh::progutils::CmdArgs 
     	outInfo << "target\tKmerCount" << std::endl;
     	for(const auto & kmersForSet : kmersPerSet){
     		outInfo << kmersForSet.first << "\t" << kmersForSet.second.size() << std::endl;
-    		KmerCollectionIO::writeHashedCollection(out, kmersForSet.first, kmersForSet.second);
+    		KmerCollectionIO::writeHashedCollection(out, kmersForSet.first, kmersForSet.second, countPars.kmerLength_);
     	}
 		}
 
@@ -232,7 +232,7 @@ int SeekDeepUtilsRunner::genTargetInfoFromGenomes(const njh::progutils::CmdArgs 
     	outInfo << "target\tuniqueKmerCount" << std::endl;
     	for(const auto & kmersForSet : uniqueKmersFinal){
     		outInfo << kmersForSet.first << "\t" << kmersForSet.second.size() << std::endl;
-    		KmerCollectionIO::writeHashedCollection(out, kmersForSet.first, kmersForSet.second);
+    		KmerCollectionIO::writeHashedCollection(out, kmersForSet.first, kmersForSet.second, countPars.kmerLength_);
     	}
     }
   }

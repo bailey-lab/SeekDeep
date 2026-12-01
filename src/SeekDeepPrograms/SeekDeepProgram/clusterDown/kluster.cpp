@@ -29,7 +29,7 @@ struct KmerClusteringRatePars {
   double cutOff = 0.05;
   uint32_t repCutOff = 1;
   double freqCutOff = 0.005;
-  std::string sizeCutOffStr = "5%,3";
+  std::string sizeCutOffStr = "2%,3";
   // std::string sizeCutOffStr = "0.5%,3";
 
   double idCutOff = .90;
