@@ -203,6 +203,7 @@ int SeekDeepRunner::processClusters(const njh::progutils::CmdArgs & inputCommand
 	//keep each sample's files in memory between steps, they're written out once at the end
 	sampColl.storeSampleStatesInMemory_ = !pars.writeSampleStatesImmediately_;
 	sampColl.development_ = pars.development;
+	sampColl.popRepFromMembers_ = pars.popRepFromMembers;
 
 	if(!pars.groupingsFile.empty()){
 		sampColl.addGroupMetaData(pars.groupingsFile);

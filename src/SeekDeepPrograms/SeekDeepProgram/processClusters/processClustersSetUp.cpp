@@ -225,6 +225,10 @@ void SeekDeepSetUp::setUpMultipleSampleCluster(processClustersPars & pars) {
 
 	pars.differentPar = setOption(pars.parametersPopulation, "--popPar",
 			"Parameters For Population Collapse", false, "Population");
+	bool doNotPopRepFromMembers = false;
+	setOption(doNotPopRepFromMembers, "--doNotPopRepFromMembers",
+			"Set each population haplotype's sequence to the unweighted consensus of its member sample haplotypes rather than to one of the members, which is done by default: when members differ only in homopolymer lengths the longest in at least 2 samples and 20% of the haplotype's samples, otherwise the one in the most samples", false, "Population");
+	pars.popRepFromMembers = !doNotPopRepFromMembers;
 	struct ClusteringParametersPars {
 		bool noErrorsSet = false;
 		bool strictErrorsSet = false;

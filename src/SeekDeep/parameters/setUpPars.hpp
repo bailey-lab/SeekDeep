@@ -208,6 +208,7 @@ struct processClustersPars {
 	bool development = false;
 
 	bool keepSampleInfoInMemory_ = false;
+	bool popRepFromMembers = true; //! population haplotype sequence is one of its member sample haplotypes rather than the unweighted consensus
 	bool writeSampleStatesImmediately_ = false; //! write each sample's files when it's dumped rather than keeping them in memory until the end
 	bfs::path masterDir = ".";
   //bool noPopulation = false;
