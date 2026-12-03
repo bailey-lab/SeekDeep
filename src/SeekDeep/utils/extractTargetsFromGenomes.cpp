@@ -13,7 +13,7 @@
 #include <njhseq/objects/Gene/GeneFromGffs.hpp>
 #include <njhseq/objects/dataContainers/tables/TableReader.hpp>
 #include <njhseq/objects/BioDataObject/BLASTHitTabular.hpp>
-#include <njhseq/BamToolsUtils/ReAlignedSeq.hpp>
+#include <njhseq/BamUtils/ReAlignedSeq.hpp>
 #include <njhseq/objects/BioDataObject/BioRecordsUtils/BedUtility.hpp>
 
 
