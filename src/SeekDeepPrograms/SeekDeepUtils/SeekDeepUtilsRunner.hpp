@@ -62,6 +62,9 @@ class SeekDeepUtilsRunner : public njh::progutils::ProgramRunner {
 
   static int alleleTableToSeekDeepProcessClusters(const njh::progutils::CmdArgs & inputCommands);
 
+  static int calibrateChimeraLevels(const njh::progutils::CmdArgs & inputCommands);
+  static int scoreChimeras(const njh::progutils::CmdArgs & inputCommands);
+
 
   static int combineBasicResultsFiles(const njh::progutils::CmdArgs & inputCommands);
 

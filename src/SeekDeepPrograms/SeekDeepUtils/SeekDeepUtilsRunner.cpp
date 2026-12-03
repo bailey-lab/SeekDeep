@@ -58,6 +58,8 @@ SeekDeepUtilsRunner::SeekDeepUtilsRunner() :
 					// addFunc("variantCallOnSeqAndProteinPost", variantCallOnSeqAndProteinPost, true),
 					addFunc("combineBasicResultsFiles", combineBasicResultsFiles, false),
 					addFunc("alleleTableToSeekDeepProcessClusters", alleleTableToSeekDeepProcessClusters, false),
+					addFunc("calibrateChimeraLevels", calibrateChimeraLevels, false),
+					addFunc("scoreChimeras", scoreChimeras, false),
 				}, //
 				"SeekDeepUtils") {
 }

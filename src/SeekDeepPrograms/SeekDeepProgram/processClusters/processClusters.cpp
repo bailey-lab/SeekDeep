@@ -344,6 +344,9 @@ int SeekDeepRunner::processClusters(const njh::progutils::CmdArgs & inputCommand
 		};
 		njh::concurrent::runVoidFunctionThreaded(setupClusterSamples, pars.numThreads);
 	}
+	if (setUp.pars_.chiOpts_.scoreOpts_.use_) {
+		sampColl.writeChimeraScores(njh::files::make_path(sampColl.masterOutputDir_, "chimeraScores.tsv"), true);
+	}
 
 	//read in the dump alignment cache
 	alignerObj.processAlnInfoInput(setUp.pars_.alnInfoDirName_);

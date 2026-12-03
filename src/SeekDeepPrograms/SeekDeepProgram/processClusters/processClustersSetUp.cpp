@@ -247,6 +247,38 @@ void SeekDeepSetUp::setUpMultipleSampleCluster(processClustersPars & pars) {
 			"Leave a sample out of population clustering (reported as ExcludeSampleBelowMinBothEndsBarcodeReads) when fewer than this many of its reads had its barcode read at both ends, from the bothEndsBarcodeReads counts kluster writes when the demultiplexer tagged reads with barcodeEnds; 0 turns this off, and samples whose reads carry no barcode end info are never left out, so reads demultiplexed without the tag are unaffected",
 			false, "Filtering");
 	setOption(pars_.chiOpts_.parentFreqs_, "--parFreqs", "Chimeric Parent Frequency multiplier cutoff", false, "Chimeras");
+	bfs::path chimeraCalibrationFnp;
+	setOption(pars_.chiOpts_.scoreOpts_.use_, "--chimeraScore",
+			"With --recheckChimeras, mark chimeras by the chimera score (how likely each crossover's reads are as a PCR chimera, given its parents' abundance, its switch window and the sample's calibrated chimera level) instead of --parFreqs; needs --chimeraCalibration. Writes chimeraScores.tsv",
+			false, "Chimeras");
+	setOption(chimeraCalibrationFnp, "--chimeraCalibration", "Calibration table from SeekDeepUtils calibrateChimeraLevels run on this run's clusterDown output", false, "Chimeras");
+	setOption(pars_.chiOpts_.scoreOpts_.llrCutOff_, "--chimeraLLRCutOff", "With --chimeraScore, mark a crossover as chimeric when its LLR (log10 real / chimera) is below this", false, "Chimeras");
+	setOption(pars_.chiOpts_.scoreOpts_.minParentReads_, "--chimeraMinParentReads", "With --chimeraScore, parents need at least this many reads", false, "Chimeras");
+	setOption(pars_.chiOpts_.scoreOpts_.minParentFrac_, "--chimeraMinParentFrac", "With --chimeraScore, parents need at least this fraction of the replicate's reads", false, "Chimeras");
+	setOption(pars_.chiOpts_.scoreOpts_.minWindow_, "--chimeraMinWindow", "With --chimeraScore, a parent pair counts only when its switch window (possible breakpoints) is at least this; crossovers with no such pair are not marked (1 = off)", false, "Chimeras");
+	if (pars_.chiOpts_.scoreOpts_.use_) {
+		if (!pars_.chiOpts_.checkChimeras_) {
+			failed_ = true;
+			addWarning("--chimeraScore needs --recheckChimeras");
+		}
+		if (chimeraCalibrationFnp.empty()) {
+			failed_ = true;
+			addWarning("--chimeraScore needs --chimeraCalibration");
+		} else if (!bfs::exists(chimeraCalibrationFnp)) {
+			failed_ = true;
+			addWarning(njh::pasteAsStr("--chimeraCalibration ", chimeraCalibrationFnp, " doesn't exist"));
+		} else {
+			pars_.chiOpts_.scoreOpts_.calibration_ = std::make_shared<ChimeraScoreCalibration>(
+					ChimeraScoreCalibration::readTable(chimeraCalibrationFnp));
+		}
+		//clusters with <= --clusterCutOff reads are dropped later, so the score's read cut only looks at the others
+		pars_.chiOpts_.scoreOpts_.keptAbove_ = pars.preFiltCutOffs.clusterSizeCutOff;
+		if (pars_.chiOpts_.scoreOpts_.calibration_->cut_ != pars.preFiltCutOffs.clusterSizeCutOff + 1) {
+			addWarning(njh::pasteAsStr("--chimeraCalibration ", chimeraCalibrationFnp, " was made with calibrateChimeraLevels --clusterCutOff ",
+					static_cast<int64_t>(pars_.chiOpts_.scoreOpts_.calibration_->cut_) - 1, " but this run uses --clusterCutOff ",
+					pars.preFiltCutOffs.clusterSizeCutOff, "; use the same value in both"));
+		}
+	}
 
 	setOption(pars.numThreads, "--numThreads", "Number of threads to use");
 
