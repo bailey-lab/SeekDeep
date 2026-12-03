@@ -733,6 +733,12 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   setUp.setOption(doNotCheckChimeras, "--doNotCheckChimeras", "Do not Check For Possible chimeric sequence");
   setUp.pars_.chiOpts_.checkChimeras_ = !doNotCheckChimeras;
   setUp.setOption(setUp.pars_.chiOpts_.parentFreqs_, "--parFreqs", "Chimeric parent frequency multiplier");
+  setUp.setOption(setUp.pars_.chiOpts_.strongParentFreqs_, "--chiStrongParentFreqs",
+                  "Also mark a chimera when one parent is at least this many times the candidate and the other at least --chiWeakParentFreqs times, 0 is off");
+  setUp.setOption(setUp.pars_.chiOpts_.weakParentFreqs_, "--chiWeakParentFreqs",
+                  "The weaker parent's multiplier for --chiStrongParentFreqs, and the minimum for the most abundant donor on each side for --chiSumSharedDonors");
+  setUp.setOption(setUp.pars_.chiOpts_.sumSharedDonors_, "--chiSumSharedDonors",
+                  "Also mark a chimera when the summed counts of the clusters matching each side of a crossover are each at least --parFreqs times the candidate");
   setUp.setOption(pars.additionalOutLocationFile, "--additionalOut",
                   "A location file created by makeSampleDirectories");
   setUp.setOption(pars.numThreads, "--numThreads,-t", "Number of Threads to Use");
