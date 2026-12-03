@@ -7,18 +7,18 @@
 
 #include "bamSampleNames.hpp"
 
-#include <api/BamReader.h>
+#include <njhseq/HtsUtils.h>
 
 namespace njhseq {
 
 std::set<std::string> getSampleNamesFromBamHeader(const bfs::path & bamFnp){
   std::set<std::string> samples;
-  BamTools::BamReader headerReader;
+  BamReader headerReader;
   if(!headerReader.Open(bamFnp.string())){
     return samples;
   }
   for(const auto & rg : headerReader.GetHeader().ReadGroups){
-    if(rg.HasSample() && !rg.Sample.empty()){
+    if(!rg.Sample.empty()){
       samples.emplace(rg.Sample);
     }
   }
