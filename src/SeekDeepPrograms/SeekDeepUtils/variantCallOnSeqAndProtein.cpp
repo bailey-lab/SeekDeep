@@ -312,6 +312,9 @@ int SeekDeepUtilsRunner::variantCallOnSeqAndProtein(
 
 
 	setUp.setOption(numThreads, "--numThreads", "Number of threads to use");
+	bool removeIntermediates = false;
+	setUp.setOption(removeIntermediates, "--removeIntermediates", "Only keep reports/ and the run log, each target's directory (its input haplotypes and variant calling output) is removed once the reports are made");
+	setUp.setOption(collapseVarCallPars.lowWrite, "--lowWrite", "In each target's directory only write what the reports are made from, e.g. no per position tables, gene sequences or input haplotypes");
 
 
 	setUp.setOption(resultsFnp, "--resultsFnp",
@@ -480,7 +483,9 @@ int SeekDeepUtilsRunner::variantCallOnSeqAndProtein(
 	for(const auto & tar : input.seqs_) {
 		auto tarDir = njh::files::make_path(setUp.pars_.directoryName_, tar.first);
 		njh::files::makeDir(njh::files::MkdirPar{tarDir});
-		input.writeInputSeqs(tar.first, njh::files::make_path(setUp.pars_.directoryName_, tar.first, "inputSeqs.fasta.gz"), metaGroupData.get());
+		if (!collapseVarCallPars.lowWrite) {
+			input.writeInputSeqs(tar.first, njh::files::make_path(setUp.pars_.directoryName_, tar.first, "inputSeqs.fasta.gz"), metaGroupData.get());
+		}
 	}
 	//std::cout << __PRETTY_FUNCTION__ << " " << __FILE__ << " " << __LINE__ << std::endl;
 
@@ -513,7 +518,7 @@ int SeekDeepUtilsRunner::variantCallOnSeqAndProtein(
 	{
 		std::function<void()> callVariants = [&collapseVarCallPars,&targetNamesQueue, &setUp,
 					&genomicLocs, &runLogMut, &runLogTargetTimes, &pmoObj, &pmoTargets, &pmoMut, &pmoGenomePars,
-					&perTargetVariantCallsDir, &perTargetVariantCallsSubDir]() {
+					&perTargetVariantCallsDir, &perTargetVariantCallsSubDir, &input, &metaGroupData]() {
 			std::string target;
 			while(targetNamesQueue.getVal(target)) {
 				njh::stopWatch watch;
@@ -536,8 +541,7 @@ int SeekDeepUtilsRunner::variantCallOnSeqAndProtein(
 					runLogTargetTimes.append(currentLog);
 					continue;
 				}
-				auto inputSeqsOpts = SeqIOOptions::genFastaInGz(njh::files::make_path(setUp.pars_.directoryName_, target, "inputSeqs.fasta.gz"));
-				auto inputSeqs = SeqInput::getSeqVec<seqInfo>(inputSeqsOpts);
+				auto inputSeqs = input.genInputSeqs(target, metaGroupData.get());
 				auto collapseVarCallParsForTar = collapseVarCallPars;
 				collapseVarCallParsForTar.identifier = target;
 				collapseVarCallParsForTar.outputDirectory = varCallDirPath;
@@ -1107,6 +1111,20 @@ int SeekDeepUtilsRunner::variantCallOnSeqAndProtein(
 				knownLocCoverageOut << knownLoc.name_ << "\t" << njh::conToStr(coveredBy[knownLoc.name_], ",") << std::endl;
 			} else {
 				knownLocCoverageOut << knownLoc.name_ << "\t" << "not_covered" << std::endl;
+			}
+		}
+	}
+	if (removeIntermediates) {
+		fullWatch.startNewLap("remove per target directories");
+		//the reports are made from the per target directories, so they go last, the existing calls linked in by --perTargetVariantCallsDir are left alone
+		for (const auto & target : targetNamesVec) {
+			const auto tarDir = njh::files::make_path(setUp.pars_.directoryName_, target);
+			if (!bfs::exists(bfs::symlink_status(tarDir))) {
+				continue;
+			}
+			const auto removal = njh::files::rmDirForceRetry(tarDir);
+			if (!removal.removed_) {
+				runLog["removeIntermediatesFailedRemovals"][target] = njh::conToStr(removal.failures_, "; ");
 			}
 		}
 	}

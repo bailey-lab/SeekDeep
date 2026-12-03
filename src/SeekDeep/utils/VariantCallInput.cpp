@@ -5,6 +5,7 @@
 #include "VariantCallInput.hpp"
 #include <njhseq/objects/BioDataObject/reading.hpp>
 #include <njhseq/IO/SeqIO/SeqIO.hpp>
+#include <njhseq/objects/dataContainers/tables/TableReader.hpp>
 
 namespace njhseq {
 
@@ -54,12 +55,11 @@ void VariantCallInput::addTargetRows(const table & tab, const std::string & targ
 	}
 }
 
-void VariantCallInput::writeInputSeqs(const std::string & target, const bfs::path & fnp, const MultipleGroupMetaData * meta) const {
-	SeqOutput writer(SeqIOOptions::genFastaOutGz(fnp));
-	writer.openOut();
+std::vector<seqInfo> VariantCallInput::genInputSeqs(const std::string & target, const MultipleGroupMetaData * meta) const {
+	std::vector<seqInfo> ret;
 	auto targetSeqs = seqs_.find(target);
 	if (seqs_.end() == targetSeqs) {
-		return;
+		return ret;
 	}
 	const auto & popHapIds = popHapIdBySeq_.at(target);
 	for (const auto & sampSeqs : targetSeqs->second) {
@@ -72,8 +72,17 @@ void VariantCallInput::writeInputSeqs(const std::string & target, const bfs::pat
 			seqMeta.addMeta("readCount", std::max(1.0, std::round(seq.cnt_)), true);
 			seqMeta.addMeta("originalIdentifier", popHapIds.at(seq.seq_));
 			seqMeta.resetMetaInName(seq.name_);
-			writer.write(seq);
+			ret.emplace_back(seq.name_, seq.seq_);
 		}
+	}
+	return ret;
+}
+
+void VariantCallInput::writeInputSeqs(const std::string & target, const bfs::path & fnp, const MultipleGroupMetaData * meta) const {
+	SeqOutput writer(SeqIOOptions::genFastaOutGz(fnp));
+	writer.openOut();
+	for (const auto & seq : genInputSeqs(target, meta)) {
+		writer.write(seq);
 	}
 }
 
@@ -100,6 +109,7 @@ void FinalHapsVariantCallPars::setOptions(seqSetUp & setUp, CollapseAndCallVaria
 	setUp.setOption(varCallPars.variantCallerRunPars.totalReadDepthCutOff, "--variantTotalReadDepthCutOff", "Don't report variants that have a summed total read depth less than this across all samples", false, "Variant Calling");
 	setUp.setOption(varCallPars.exportLabIsolateSeqs, "--exportLabIsolateSeqs", "Export the haplotypes of samples with the meta site==LabIsolate when calling variants", false, "Variant Calling");
 	setUp.setOption(varCallPars.metaFieldsToCalcPopDiffs, "--metaFieldsToCalcPopDiffs", "Meta fields to calculate population differences on when calling variants", false, "Variant Calling");
+	setUp.setOption(varCallPars.lowWrite, "--variantCallLowWrite", "Only write the variant calling files SeekDeep variantCallOnSeqAndProtein --perTargetVariantCallsDir reads to make its reports", false, "Variant Calling");
 }
 
 std::unique_ptr<TranslatorByAlignment::TranslatorByAlignmentResult> callVariantsOnFinalHaps(const table & finalResults,
@@ -117,13 +127,35 @@ std::unique_ptr<TranslatorByAlignment::TranslatorByAlignmentResult> callVariants
 	if (!metaFnp.empty() && bfs::exists(metaFnp)) {
 		meta = std::make_unique<MultipleGroupMetaData>(metaFnp);
 	}
-	input.writeInputSeqs(target, inputSeqsFnp, meta.get());
-	auto inputSeqs = SeqInput::getSeqVec<seqInfo>(SeqIOOptions::genFastaInGz(inputSeqsFnp));
+	auto inputSeqs = input.genInputSeqs(target, meta.get());
+	if (!varCallPars.lowWrite) {
+		input.writeInputSeqs(target, inputSeqsFnp, meta.get());
+	}
 	varCallPars.identifier = target;
 	if (nullptr != location) {
 		varCallPars.refSeqRegion = GenomicRegion(*location);
 	}
 	return std::make_unique<TranslatorByAlignment::TranslatorByAlignmentResult>(collapseAndCallVariants(varCallPars, inputSeqs));
+}
+
+std::map<std::string, std::string> getFullAATypedPerPopHap(const TranslatorByAlignment::TranslatorByAlignmentResult * calls, const bfs::path & varCallDir) {
+	std::map<std::string, std::string> ret;
+	if (nullptr == calls || calls->translations_.empty()) {
+		return ret;
+	}
+	std::unordered_map<std::string, std::string> nameKey;
+	{
+		VecStr row;
+		TableReader seqNamesTab(TableIOOpts::genTabFileIn(njh::files::make_path(varCallDir, "uniqueSeqs_meta.tab.txt.gz"), true));
+		while (seqNamesTab.getNextRow(row)) {
+			nameKey[row[seqNamesTab.header_.getColPos("CollapsedName")]] = row[seqNamesTab.header_.getColPos("originalIdentifier")];
+		}
+	}
+	auto fullTyped = calls->genAATypedStr();
+	for (const auto & seqName : calls->getAllSeqNames()) {
+		ret[nameKey[seqName]] = fullTyped[seqName];
+	}
+	return ret;
 }
 
 }  // namespace njhseq

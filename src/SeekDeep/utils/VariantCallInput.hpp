@@ -56,6 +56,14 @@ public:
 	 */
 	void addTargetRows(const table & tab, const std::string & target, const VariantCallInputColumns & cols = VariantCallInputColumns{});
 
+	/**@brief A target's haplotypes, named with the sample's meta, sample, read count rounded (at least 1) and originalIdentifier (the population haplotype id), just the name and sequence as reading writeInputSeqs()'s file back gives
+	 *
+	 * @param target the target
+	 * @param meta the sample meta, can be null
+	 * @return the haplotypes, empty when the target has none
+	 */
+	std::vector<seqInfo> genInputSeqs(const std::string & target, const MultipleGroupMetaData * meta) const;
+
 	/**@brief Write a target's haplotypes, named with the sample's meta, sample, read count rounded (at least 1) and originalIdentifier (the population haplotype id)
 	 *
 	 * @param target the target
@@ -90,7 +98,7 @@ struct FinalHapsVariantCallPars {
 
 /**@brief Call variants on a target's final haplotypes the same way variantCallOnSeqAndProtein does
  *
- * The haplotypes are the target's rows of the final results table, written to inputSeqsFnp and read back before calling.
+ * The haplotypes are the target's rows of the final results table, also written to inputSeqsFnp unless varCallPars.lowWrite.
  * The output goes to varCallPars.outputDirectory, identifier is set to the target and refSeqRegion to the target's location when there is one.
  *
  * @param finalResults the final results table, e.g. what's written to selectedClustersInfo.tab.txt.gz
@@ -98,7 +106,7 @@ struct FinalHapsVariantCallPars {
  * @param varCallPars the variant calling parameters
  * @param location the target's genomic location, can be null
  * @param metaFnp the sample meta, can be empty
- * @param inputSeqsFnp where to write the input haplotypes
+ * @param inputSeqsFnp where to write the input haplotypes, not written when varCallPars.lowWrite
  * @return the variant calls, null when the target has no haplotypes, in which case nothing is written
  */
 std::unique_ptr<TranslatorByAlignment::TranslatorByAlignmentResult> callVariantsOnFinalHaps(const table & finalResults,
@@ -107,5 +115,15 @@ std::unique_ptr<TranslatorByAlignment::TranslatorByAlignmentResult> callVariants
 		const std::shared_ptr<Bed6RecordCore> & location,
 		const bfs::path & metaFnp,
 		const bfs::path & inputSeqsFnp);
+
+/**@brief The full amino acid typing of each population haplotype from callVariantsOnFinalHaps()'s calls, what the population clustering programs add to their results
+ *
+ * Same as reading variantCalls/seqsAATyped.tab.txt.gz, the typing is keyed by the originalIdentifier in uniqueSeqs_meta.tab.txt.gz of the variant calling directory.
+ *
+ * @param calls the variant calls, can be null
+ * @param varCallDir the variant calling directory, varCallPars.outputDirectory
+ * @return population haplotype id to full typing, empty when nothing was translated
+ */
+std::map<std::string, std::string> getFullAATypedPerPopHap(const TranslatorByAlignment::TranslatorByAlignmentResult * calls, const bfs::path & varCallDir);
 
 }  // namespace njhseq
