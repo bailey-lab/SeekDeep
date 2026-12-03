@@ -34,7 +34,7 @@ uint32_t writeRawInputSampleNamesPerFile(const RawInputSampleNamesPars & pars, s
 		}
 		input.baseName_ = njh::files::removeExtension(f.first.filename());
 		input.nameSource_ = "filename";
-		if (njh::endsWith(f.first.string(), ".bam") && !pars.doNotUseBamSM) {
+		if ((njh::endsWith(f.first.string(), ".bam") || njh::endsWith(f.first.string(), ".cram")) && !pars.doNotUseBamSM) {
 			auto samples = getSampleNamesFromBamHeader(f.first);
 			if (1 == samples.size()) {
 				input.baseName_ = *samples.begin();
