@@ -192,6 +192,18 @@ void SeekDeepSetUp::setUpMultipleSampleCluster(processClustersPars & pars) {
 	setOption(pars.lowFreqMultiplier, "--oneOffLowFreqMultiplier",
 			"Low Freq Multiplier used for --excludeLowFreqOneOffs, considered low frequency if haplotype frac is less than its fraction times this number than the other haplotype", false, "Filtering");
 
+	setOption(pars.excludeLowFreqKmerContained, "--excludeLowFreqKmerContained",
+			"Exclude haplotypes whose k-mers (--kmerContainedKLength) are all found in another haplotype of the sample that is at least --kmerContainedLowFreqMultiplier times as frequent, e.g. PCR stutter in tandem repeats", false, "Filtering");
+	setOption(pars.excludeLowFreqKmerChimeras, "--excludeLowFreqKmerChimeras",
+			"Also exclude haplotypes whose k-mers are all found in the union of such a haplotype and one other more frequent haplotype of the sample, e.g. PCR chimeras (turns on --excludeLowFreqKmerContained)", false, "Filtering");
+	if(pars.excludeLowFreqKmerChimeras){
+		pars.excludeLowFreqKmerContained = true;
+	}
+	setOption(pars.kmerContainedLowFreqMultiplier, "--kmerContainedLowFreqMultiplier",
+			"For --excludeLowFreqKmerContained, the other haplotype's frac must be at least this many times the haplotype's frac", false, "Filtering");
+	setOption(pars.kmerContainedKLength, "--kmerContainedKLength",
+			"For --excludeLowFreqKmerContained, the k-mer length", false, "Filtering");
+
 	setOption(pars.lowLevelPopFiltPars_.removeCommonlyLowFreqHaplotypes_, "--excludeCommonlyLowFreqHaplotypes", "Remove Commonly Low Freq Haplotypes", false, "Filtering");
 	setOption(pars.lowLevelPopFiltPars_.lowFreqHaplotypeFracCutOff_, "--lowFreqHaplotypeFracCutOff", "Low Freq Haplotype Frac Cut Off", false, "Filtering");
 
@@ -213,6 +225,7 @@ void SeekDeepSetUp::setUpMultipleSampleCluster(processClustersPars & pars) {
 	setOption(pars.rescuePars_.rescueExcludedChimericHaplotypes, "--rescueExcludedChimericHaplotypes", "Rescue Excluded chimeric Haplotypes if they appear as a major haplotype in another sample");
 	setOption(pars.rescuePars_.rescueExcludedOneOffLowFreqHaplotypes, "--rescueExcludedOneOffLowFreqHaplotypes", "Rescue Excluded one off low freq Haplotypes if they appear as a major haplotype in another sample");
 	setOption(pars.rescuePars_.rescueExcludedLowFreqHaplotypes, "--rescueExcludedLowFreqHaplotypes", "Rescue Excluded Haplotypes for falling below frequency cut off if they appear as a major haplotype in another sample");
+	setOption(pars.rescuePars_.rescueExcludedKmerContainedHaplotypes, "--rescueExcludedKmerContainedHaplotypes", "Rescue haplotypes excluded by --excludeLowFreqKmerContained or --excludeLowFreqKmerChimeras if they appear as a major haplotype in another sample");
 	setOption(pars.rescueMatchingExpected, "--rescueMatchingExpected", "Rescue Haplotypes that match expected sequences if they have been read using --ref");
 
 

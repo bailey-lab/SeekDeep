@@ -242,6 +242,13 @@ struct processClustersPars {
   bool collapseLowFreqOneOffs = false;
   double lowFreqMultiplier = 10;
 
+  //exclude haplotypes whose k-mers are all in a haplotype at least kmerContainedLowFreqMultiplier times as frequent in the sample (PCR stutter)
+  bool excludeLowFreqKmerContained = false;
+  //also exclude haplotypes whose k-mers are split between such a haplotype and one other more frequent haplotype (PCR chimeras)
+  bool excludeLowFreqKmerChimeras = false;
+  double kmerContainedLowFreqMultiplier = 5;
+  uint32_t kmerContainedKLength = 16;
+
   collapse::SampleCollapseCollection::performLowLevelFiltersPars lowLevelPopFiltPars_;
 
   bool keepChimeras = false;

@@ -306,6 +306,12 @@ int SeekDeepRunner::processClusters(const njh::progutils::CmdArgs & inputCommand
 							skipChimeras, customCutOffsMap.at(samp));
 				}
 
+				if(pars.excludeLowFreqKmerContained){
+					bool skipChimeras = true;
+					sampPtr->excludeLowFreqKmerContained(true, pars.kmerContainedLowFreqMultiplier, pars.kmerContainedKLength,
+							pars.excludeLowFreqKmerChimeras, skipChimeras, customCutOffsMap.at(samp));
+				}
+
 				sampPtr->excludeFractionAnyRep(customCutOffsMapPerRep.at(samp), true);
 				sampPtr->excludeFraction(customCutOffsMap.at(samp), true);
 

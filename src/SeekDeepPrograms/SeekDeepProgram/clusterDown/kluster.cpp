@@ -30,6 +30,7 @@ struct KmerClusteringRatePars {
   uint32_t repCutOff = 1;
   double freqCutOff = 0.005;
   std::string sizeCutOffStr = "2%,3";
+  std::string finalSizeCutOffStr = "0.5%,3";
   // std::string sizeCutOffStr = "0.5%,3";
 
   double idCutOff = .90;
@@ -705,7 +706,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   bool noEvenSubGroups = false;
   setUp.setOption(noEvenSubGroups, "--noEvenSubGroups", "Split the input into groups of --subSamplingAmount and a smaller left over group (skipped if under --subSamplingMinAmount) instead of the default equal sized groups (the read count divided by --subSamplingAmount, rounded, groups)");
   pars.evenSubGroups_ = !noEvenSubGroups;
-  setUp.setOption(pars.initialCutOffFrac_, "--initialCutOffFrac", "Initial clusters need more than this fraction of the --sizeCutOff reads to get a consensus; all reads are then mapped to these and the full --sizeCutOff is applied to the final clusters");
+  setUp.setOption(pars.initialCutOffFrac_, "--initialCutOffFrac", "Initial clusters need more than this fraction of the --sizeCutOff reads to get a consensus; all reads are then mapped to these and --finalSizeCutOff is applied to the clusters after mapping and after SNP breakout");
   if(pars.subSamplingMinAmount_ > pars.subSamplingAmount_){
     setUp.failed_ = true;
     setUp.addWarning(njh::pasteAsStr("--subSamplingMinAmount:", pars.subSamplingMinAmount_, " can't be greater than --subSamplingAmount:", pars.subSamplingAmount_));
@@ -748,7 +749,9 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   setUp.setOption(pars.byScore, "--byScore", "By Alignment Score");
   setUp.setOption(pars.repCutOff, "--repCutOff", "PCR Rep Count Cut Off");
   setUp.setOption(pars.sizeCutOffStr, "--sizeCutOff",
-                  "Fraction of Reads for Cluster Size Cut Off, can give XX% for relative number or XX for absolute number");
+                  "Cluster size cut off for the initial (seed) clusters, can give XX% for relative number (of --subSamplingAmount, or of the input when smaller) or XX for absolute number, or XX%,YY for XX% with a minimum of YY reads; seeds need more reads than --initialCutOffFrac of this");
+  setUp.setOption(pars.finalSizeCutOffStr, "--finalSizeCutOff",
+                  "Cluster size cut off applied after mapping reads to the consensus sequences and after SNP breakout, same format as --sizeCutOff but a XX% is of all the reads being clustered (after --maxReadAmountForDownsample)");
   setUp.setOption(pars.freqCutOff, "--freqCutOff", "Mapped Frequency Cut off");
 
   setUp.setOption(pars.cutOff, "--cutOff", "Average decrease in kmer similarity score");
@@ -990,10 +993,14 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   //uint32_t clustersizeCutOff = processRunCutoff(pars.sizeCutOffStr, totalReadCnt);
   //instead of total readc ount, make it the sub sampling amount otherwise could be very high
   uint32_t clustersizeCutOff = processRunCutoff(pars.sizeCutOffStr, std::min(pars.subSamplingAmount_, totalReadCnt));
+  //cut off for the clusters after mapping and after snp breakout, relative to all the reads being clustered
+  uint32_t finalClusterSizeCutOff = processRunCutoff(pars.finalSizeCutOffStr, totalReadCnt);
   if(setUp.pars_.verbose_){
     std::cout << njh::bashCT::bold << "Read in " << totalReadCnt << " sequences and grouped into " << inputReadsGrouped.size() << " sub groups of " << (pars.evenSubGroups_ ? "equal size near: " : "size: ") << pars.subSamplingAmount_ << std::endl;;
 
     std::cout << "Cluster Cut off based on " << pars.sizeCutOffStr << " and " << std::min(pars.subSamplingAmount_, totalReadCnt) << " is " << clustersizeCutOff << njh::bashCT::reset
+              << std::endl;
+    std::cout << "Final Cluster Cut off based on " << pars.finalSizeCutOffStr << " and " << totalReadCnt << " is " << finalClusterSizeCutOff << njh::bashCT::reset
               << std::endl;
   }
   //add some meta data about file and analysis paths so latter trace back from finalClustering population can happen
@@ -1734,7 +1741,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
     alignPoolReCacl.outAlnDir_ = setUp.pars_.outAlnInfoDirName_;
     auto setMappingInfo = [&refReadPosQueue,&consensusReads,
         &alignPoolReCacl,&readCounts,&pars,
-        &clustersizeCutOff](){
+        &finalClusterSizeCutOff](){
       uint32_t readPos = 0;
       auto curThreadAligner = alignPoolReCacl.popAligner();
       while(refReadPosQueue.getVal(readPos)){
@@ -1766,7 +1773,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
 //						std::cout << __FILE__ << " " << __LINE__ << std::endl;
             consensusReads[foundReadPos].seqBase_.seq_ = recalcConSeqInfo.seqBase_.seq_;
             consensusReads[foundReadPos].seqBase_.qual_ = recalcConSeqInfo.seqBase_.qual_;
-            if(consensusReads[foundReadPos].seqBase_.cnt_ < clustersizeCutOff){
+            if(consensusReads[foundReadPos].seqBase_.cnt_ < finalClusterSizeCutOff){
               consensusReads[foundReadPos].remove = true;
             }
           }
@@ -1928,7 +1935,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
     std::vector<cluster> aboveCutOffs;
     uint32_t belowCutOff = 0;
     for(const auto & seq : consensusReads){
-      if(seq.seqBase_.cnt_ > clustersizeCutOff){
+      if(seq.seqBase_.cnt_ > finalClusterSizeCutOff){
         aboveCutOffs.emplace_back(seq);
       }else{
         ++belowCutOff;
@@ -2380,7 +2387,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
       alignPoolReCacl.outAlnDir_ = setUp.pars_.outAlnInfoDirName_;
       auto setMappingInfo = [&refReadPosQueue,&consensusReads,
           &alignPoolReCacl,&readCounts,&pars,
-          &clustersizeCutOff](){
+          &finalClusterSizeCutOff](){
         uint32_t readPos = 0;
         auto curThreadAligner = alignPoolReCacl.popAligner();
         while(refReadPosQueue.getVal(readPos)){
@@ -2410,7 +2417,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
 //							std::cout << __FILE__ << " " << __LINE__ << std::endl;
               consensusReads[foundReadPos].seqBase_.seq_ = recalcConSeqInfo.seqBase_.seq_;
               consensusReads[foundReadPos].seqBase_.qual_ = recalcConSeqInfo.seqBase_.qual_;
-              if(consensusReads[foundReadPos].seqBase_.cnt_ < clustersizeCutOff){
+              if(consensusReads[foundReadPos].seqBase_.cnt_ < finalClusterSizeCutOff){
                 consensusReads[foundReadPos].remove = true;
               }
             }
@@ -2981,7 +2988,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
       alignPoolReCacl.outAlnDir_ = setUp.pars_.outAlnInfoDirName_;
       auto setMappingInfo = [&refReadPosQueue,&consensusReads,
           &alignPoolReCacl,&readCounts,&pars,
-          &clustersizeCutOff](){
+          &finalClusterSizeCutOff](){
         uint32_t readPos = 0;
         auto curThreadAligner = alignPoolReCacl.popAligner();
         while(refReadPosQueue.getVal(readPos)){
@@ -3011,7 +3018,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
 //							std::cout << __FILE__ << " " << __LINE__ << std::endl;
               consensusReads[foundReadPos].seqBase_.seq_ = recalcConSeqInfo.seqBase_.seq_;
               consensusReads[foundReadPos].seqBase_.qual_ = recalcConSeqInfo.seqBase_.qual_;
-              if(consensusReads[foundReadPos].seqBase_.cnt_ < clustersizeCutOff){
+              if(consensusReads[foundReadPos].seqBase_.cnt_ < finalClusterSizeCutOff){
                 consensusReads[foundReadPos].remove = true;
               }
             }
