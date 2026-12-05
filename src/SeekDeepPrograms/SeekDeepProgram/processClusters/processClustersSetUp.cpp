@@ -193,9 +193,9 @@ void SeekDeepSetUp::setUpMultipleSampleCluster(processClustersPars & pars) {
 			"Low Freq Multiplier used for --excludeLowFreqOneOffs, considered low frequency if haplotype frac is less than its fraction times this number than the other haplotype", false, "Filtering");
 
 	setOption(pars.excludeLowFreqKmerContained, "--excludeLowFreqKmerContained",
-			"Exclude haplotypes whose k-mers (--kmerContainedKLength) are all found in another haplotype of the sample that is at least --kmerContainedLowFreqMultiplier times as frequent, e.g. PCR stutter in tandem repeats", false, "Filtering");
+			"Exclude haplotypes whose k-mers (--kmerContainedKLength) are all found in another haplotype of the sample that is at least --kmerContainedLowFreqMultiplier times as frequent and starts and ends with the same k-mers, e.g. PCR stutter in tandem repeats", false, "Filtering");
 	setOption(pars.excludeLowFreqKmerChimeras, "--excludeLowFreqKmerChimeras",
-			"Also exclude haplotypes whose k-mers are all found in the union of such a haplotype and one other more frequent haplotype of the sample, e.g. PCR chimeras (turns on --excludeLowFreqKmerContained)", false, "Filtering");
+			"Also exclude haplotypes whose k-mers are all found in the union of such a haplotype and one other more frequent haplotype of the sample, with each end matching one of them, e.g. PCR chimeras (turns on --excludeLowFreqKmerContained)", false, "Filtering");
 	if(pars.excludeLowFreqKmerChimeras){
 		pars.excludeLowFreqKmerContained = true;
 	}
