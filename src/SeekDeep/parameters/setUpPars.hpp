@@ -248,6 +248,11 @@ struct processClustersPars {
   bool excludeLowFreqKmerChimeras = false;
   double kmerContainedLowFreqMultiplier = 5;
   uint32_t kmerContainedKLength = 16;
+  //exclude haplotypes that differ from a haplotype at least repeatVariantLowFreqMultiplier times as frequent in the sample only inside tandem repeats (PCR stutter in longer repeats, e.g. HRP2/CSP)
+  bool excludeLowFreqRepeatVariants = false;
+  double repeatVariantLowFreqMultiplier = 5;
+  uint32_t repeatVariantMinUnitSize = 9;
+  double repeatVariantMinCopyIdentity = 0.80;
 
   collapse::SampleCollapseCollection::performLowLevelFiltersPars lowLevelPopFiltPars_;
 

@@ -30,7 +30,7 @@ struct KmerClusteringRatePars {
   uint32_t repCutOff = 1;
   double freqCutOff = 0.005;
   std::string sizeCutOffStr = "2%,3";
-  std::string finalSizeCutOffStr = "0.5%,3";
+  std::string finalSizeCutOffStr = "0.1%,3"; //empty uses the --sizeCutOff cut off
   // std::string sizeCutOffStr = "0.5%,3";
 
   double idCutOff = .90;
@@ -751,7 +751,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   setUp.setOption(pars.sizeCutOffStr, "--sizeCutOff",
                   "Cluster size cut off for the initial (seed) clusters, can give XX% for relative number (of --subSamplingAmount, or of the input when smaller) or XX for absolute number, or XX%,YY for XX% with a minimum of YY reads; seeds need more reads than --initialCutOffFrac of this");
   setUp.setOption(pars.finalSizeCutOffStr, "--finalSizeCutOff",
-                  "Cluster size cut off applied after mapping reads to the consensus sequences and after SNP breakout, same format as --sizeCutOff but a XX% is of all the reads being clustered (after --maxReadAmountForDownsample)");
+                  "Cluster size cut off applied after mapping reads to the consensus sequences and after SNP breakout, same format as --sizeCutOff but a XX% is of all the reads being clustered (after --maxReadAmountForDownsample); an empty value uses the --sizeCutOff cut off");
   setUp.setOption(pars.freqCutOff, "--freqCutOff", "Mapped Frequency Cut off");
 
   setUp.setOption(pars.cutOff, "--cutOff", "Average decrease in kmer similarity score");
@@ -994,7 +994,7 @@ int SeekDeepRunner::kmerClusteringRate(const njh::progutils::CmdArgs & inputComm
   //instead of total readc ount, make it the sub sampling amount otherwise could be very high
   uint32_t clustersizeCutOff = processRunCutoff(pars.sizeCutOffStr, std::min(pars.subSamplingAmount_, totalReadCnt));
   //cut off for the clusters after mapping and after snp breakout, relative to all the reads being clustered
-  uint32_t finalClusterSizeCutOff = processRunCutoff(pars.finalSizeCutOffStr, totalReadCnt);
+  uint32_t finalClusterSizeCutOff = pars.finalSizeCutOffStr.empty() ? clustersizeCutOff : processRunCutoff(pars.finalSizeCutOffStr, totalReadCnt);
   if(setUp.pars_.verbose_){
     std::cout << njh::bashCT::bold << "Read in " << totalReadCnt << " sequences and grouped into " << inputReadsGrouped.size() << " sub groups of " << (pars.evenSubGroups_ ? "equal size near: " : "size: ") << pars.subSamplingAmount_ << std::endl;;
 
