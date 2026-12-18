@@ -26,22 +26,37 @@ struct SampleInput{
 };
 
 /**@brief Pair up the files in a directory, a file is a first mate if it ends in _R1_001, _R1, or _1 and the second mate
- * is named the same with a 2, what comes before that is the sample name
+ * is named the same with a 2, what comes before that is the sample name, which has to be unique
  */
-std::vector<SampleInput> readInSamplesFromDir(const bfs::path & fastqDir){
+std::vector<SampleInput> readInSamplesFromDir(const bfs::path & fastqDir, bool recursive){
 	const std::regex firstMatePat{"^(.+?)_(R?)1(_001)?(\\.(fastq|fq)(\\.gz)?)$"};
 	std::vector<SampleInput> ret;
 	std::stringstream errors;
-	for(const auto & file : njh::files::listAllFiles(fastqDir, false, VecStr{})){
+	if(!bfs::is_directory(fastqDir)){
+		std::stringstream ss;
+		ss << __PRETTY_FUNCTION__ << ", error --fastqDir " << fastqDir << " doesn't exist or isn't a directory" << "\n";
+		throw std::runtime_error{ss.str()};
+	}
+	std::map<std::string, VecStr> firstMatesPerSample;
+	for(const auto & file : njh::files::listAllFiles(fastqDir, recursive, VecStr{})){
+		if(file.second){
+			continue;
+		}
 		const auto fileName = file.first.filename().string();
 		std::smatch match;
 		if(std::regex_match(fileName, match, firstMatePat)){
-			const auto mateFnp = njh::files::make_path(fastqDir, njh::pasteAsStr(match[1], "_", match[2], "2", match[3], match[4]));
+			const auto mateFnp = njh::files::make_path(file.first.parent_path(), njh::pasteAsStr(match[1], "_", match[2], "2", match[3], match[4]));
 			if(bfs::exists(mateFnp)){
 				ret.emplace_back(SampleInput{match[1], file.first, mateFnp});
+				firstMatesPerSample[match[1]].emplace_back(file.first.string());
 			}else{
 				errors << "no mate file " << mateFnp << " for " << file.first << "\n";
 			}
+		}
+	}
+	for(const auto & sample : firstMatesPerSample){
+		if(sample.second.size() > 1){
+			errors << "more than one fastq pair for sample " << sample.first << ": " << njh::conToStr(sample.second, ", ") << "\n";
 		}
 	}
 	if(!errors.str().empty()){
@@ -73,6 +88,7 @@ int SeekDeepUtilsRunner::ampliconReadQC(const njh::progutils::CmdArgs & inputCom
 	bfs::path targetInfoDir;
 	bfs::path overlapStatusFnp;
 	bfs::path fastqDir;
+	bool recursive = false;
 	bfs::path sampleTableFnp;
 	std::string sampleName;
 	uint32_t numThreads = 1;
@@ -92,11 +108,13 @@ int SeekDeepUtilsRunner::ampliconReadQC(const njh::progutils::CmdArgs & inputCom
 	setUp.description_ = "Report what the read pairs of targeted amplicon samples are, on their expected target or primer dimers and other off target products, directly from the reads without extraction or clustering";
 	setUp.examples_.emplace_back("MASTERPROGRAM SUBPROGRAM --fastq1gz sample_R1.fastq.gz --fastq2gz sample_R2.fastq.gz --sampleName sample --primers primers.tsv --targetInfoDir genome_extraction --dout qcOut");
 	setUp.examples_.emplace_back("MASTERPROGRAM SUBPROGRAM --fastqDir fastqs/ --primers primers.tsv --overlapStatusFnp overlapStatuses.txt --numThreads 8 --dout qcOut");
+	setUp.examples_.emplace_back("MASTERPROGRAM SUBPROGRAM --fastqDir basespaceDownload/ --recursive --primers primers.tsv --targetInfoDir genome_extraction --numThreads 8 --dout qcOut #fastqs in a subdirectory per sample");
 	setUp.processVerbose();
 	setUp.processDebug();
 	setUp.processReadInNames(seqSetUp::pairedReadInFormatsAvailable_, false);
 	setUp.setOption(sampleName, "--sampleName", "Name of the sample when giving just one with the fastq options", false, "Input");
 	setUp.setOption(fastqDir, "--fastqDir", "A directory of samples, first mates end in _R1_001, _R1 or _1 and the second mates are the same with a 2, what comes before that is the sample name", false, "Input");
+	setUp.setOption(recursive, "--recursive", "Search --fastqDir recursively, sample names have to be unique across the subdirectories", false, "Input");
 	setUp.setOption(sampleTableFnp, "--sampleTable", "A tab delimited table of samples with the columns sample,r1,r2", false, "Input");
 	setUp.setOption(primersFnp, "--primers", "A file with the columns target,forward primer,reverse primer", true, "Input");
 	setUp.setOption(targetInfoDir, "--targetInfoDir", "The output directory of SeekDeep genTargetInfoFromGenomes, for how each target is expected to overlap, its reference sequences, and where it is, if this isn't given it gets created from --genomeDir", false, "Input");
@@ -194,7 +212,7 @@ int SeekDeepUtilsRunner::ampliconReadQC(const njh::progutils::CmdArgs & inputCom
 
 	std::vector<SampleInput> samples;
 	if(!fastqDir.empty()){
-		samples = readInSamplesFromDir(fastqDir);
+		samples = readInSamplesFromDir(fastqDir, recursive);
 	}else if(!sampleTableFnp.empty()){
 		samples = readInSamplesFromTable(sampleTableFnp);
 	}else{
@@ -202,7 +220,14 @@ int SeekDeepUtilsRunner::ampliconReadQC(const njh::progutils::CmdArgs & inputCom
 	}
 	if(samples.empty()){
 		std::stringstream ss;
-		ss << __PRETTY_FUNCTION__ << ", error no samples found in input" << "\n";
+		ss << __PRETTY_FUNCTION__ << ", error ";
+		if(!fastqDir.empty()){
+			ss << "no fastq pairs found in --fastqDir " << fastqDir
+				<< (recursive ? " or its subdirectories" : ", only its top level was searched, use --recursive to also search its subdirectories") << "\n"
+				<< "Pairs have to be named SAMPLE_R1_001.fastq.gz/SAMPLE_R2_001.fastq.gz, SAMPLE_R1.fastq.gz/SAMPLE_R2.fastq.gz, or SAMPLE_1.fastq.gz/SAMPLE_2.fastq.gz (.fq and no .gz also work)" << "\n";
+		}else{
+			ss << "no samples in --sampleTable " << sampleTableFnp << "\n";
+		}
 		throw std::runtime_error{ss.str()};
 	}
 
