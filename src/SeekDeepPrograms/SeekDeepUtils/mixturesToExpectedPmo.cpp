@@ -13,7 +13,7 @@ namespace njhseq {
 int SeekDeepUtilsRunner::mixturesToExpectedPmo(const njh::progutils::CmdArgs & inputCommands) {
 	ExpectedControls::FromMixturesPars mixPars;
 	ExpectedControls::ToPmoPars pmoPars;
-	pmoPars.programName_ = "SeekDeep mixturesToExpectedPmo";
+	pmoPars.programName_ = "SeekDeep mixturesToExpectedPMO";
 	pmoPars.programVersion_ = inputCommands.runnerVersion_;
 	bfs::path primersFnp;
 	std::set<std::string> selectTargets;

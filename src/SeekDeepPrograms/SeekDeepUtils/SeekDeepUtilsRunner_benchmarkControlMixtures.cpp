@@ -261,7 +261,7 @@ int SeekDeepUtilsRunner::benchmarkMultiTarAmpControlMixtures(
 	setUp.setOption(trimBack, "--trimBack", "trim this many bases from the back of every expected seq from --expectedSeqsDirFnp, e.g. to match a pipeline that trims the edges of the insert");
 	bfs::path expectedPmoFnp;
 	setUp.setOption(expectedPmoFnp, "--expectedPmoFnp",
-									"What each control sample is expected to have as a PMO (can be gzipped), use instead of --sampleToMixture, --mixtureSetUp and --expectedSeqsDirFnp, library samples are the control samples, their specimen names the mixture names and their detected microhaplotypes the expected alleles with reads as pseudo counts for the within sample frequencies, make one with mixturesToExpectedPmo");
+									"What each control sample is expected to have as a PMO (can be gzipped), use instead of --sampleToMixture, --mixtureSetUp and --expectedSeqsDirFnp, library samples are the control samples, their specimen names the mixture names and their detected microhaplotypes the expected alleles with reads as pseudo counts for the within sample frequencies, make one with mixturesToExpectedPMO");
 	setUp.setOption(metaFnp, "--metaFnp", "meta data for the control samples");
 	setUp.setOption(popSeqsRegexPatRemoval, "--popSeqsRegexPatRemoval",
 									"optional regex pattern to process the input pop sequences from --popSeqsDirFnp to make it match up with the input results folder");
@@ -290,7 +290,7 @@ int SeekDeepUtilsRunner::benchmarkMultiTarAmpControlMixtures(
 	} else if (!expectedSeqsDirFnp.empty() || !conBenchPars.samplesToMixFnp_.empty() ||
 						 !conBenchPars.mixSetUpFnp_.empty() || !strainAllelesFnp.empty() || trimFront > 0 || trimBack > 0) {
 		setUp.failed_ = true;
-		setUp.addWarning("--expectedPmoFnp can't be used with --sampleToMixture, --mixtureSetUp, --expectedSeqsDirFnp, --strainAllelesFnp, --trimFront or --trimBack, trim when making the expected PMO with mixturesToExpectedPmo");
+		setUp.addWarning("--expectedPmoFnp can't be used with --sampleToMixture, --mixtureSetUp, --expectedSeqsDirFnp, --strainAllelesFnp, --trimFront or --trimBack, trim when making the expected PMO with mixturesToExpectedPMO");
 	}
 	setUp.setOption(skipMissingSamples, "--skipMissingSamples", "Skip control samples that have no results for a target instead of stopping, they're listed in missingSamples.txt");
 	setUp.setOption(fillInMissingSamples, "--fillInMissingSamples", "Add control samples that have no results for a target to the output with 0 recovered haplotypes, needs --skipMissingSamples");
